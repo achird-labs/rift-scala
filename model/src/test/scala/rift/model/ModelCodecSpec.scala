@@ -144,6 +144,54 @@ class ModelCodecSpec extends munit.FunSuite:
     assertEquals(p.params.selector, Some(PredicateSelector.JsonPath("$.name")))
     assert(p.toJson.semanticEquals(parse(src)))
 
+  // ── #211: keyCaseSensitive is a predicate parameter, not an operator ──────
+  private def predicate(src: String): Predicate =
+    Predicate.fromJson(parse(src)).fold(e => fail(e.toString), identity)
+
+  test("keyCaseSensitive true decodes as a parameter beside the operator (#211)"):
+    val src = """{"keyCaseSensitive":true,"equals":{"headers":{"X-A":"1"}}}"""
+    val p = predicate(src)
+    assertEquals(p.params.keyCaseSensitive, Some(true))
+    assertEquals(p.op, PredicateOp.Equals(Fields(Vector("headers" -> parse("""{"X-A":"1"}""")))))
+    assertEquals(p.toJson.get("keyCaseSensitive"), Some(Json.Bool(true)))
+    assert(p.toJson.semanticEquals(parse(src)))
+
+  test("an explicit keyCaseSensitive false survives the round trip (#211)"):
+    val src = """{"caseSensitive":true,"keyCaseSensitive":false,"equals":{"query":{"q":"A"}}}"""
+    val p = predicate(src)
+    assertEquals(p.params.keyCaseSensitive, Some(false))
+    assertEquals(p.params.caseSensitive, true)
+    assertEquals(p.toJson.get("keyCaseSensitive"), Some(Json.Bool(false)))
+    assert(p.toJson.semanticEquals(parse(src)))
+
+  test("an absent keyCaseSensitive stays absent so the engine inherits caseSensitive (#211)"):
+    val p = predicate("""{"caseSensitive":true,"equals":{"headers":{"X-A":"1"}}}""")
+    assertEquals(p.params.keyCaseSensitive, None)
+    assertEquals(p.toJson.get("keyCaseSensitive"), None)
+
+  test("a non-boolean keyCaseSensitive is a decode error naming the key (#211)"):
+    val result = Predicate.fromJson(parse("""{"keyCaseSensitive":"yes","exists":{"body":true}}"""))
+    assertEquals(result.left.map(_.path), Left(Vector("keyCaseSensitive")))
+
+  test("keyCaseSensitive inside a nested and/not predicate decodes (#211)"):
+    val src =
+      """{"and":[{"not":{"keyCaseSensitive":true,"exists":{"headers":{"X-B":true}}}}]}"""
+    val p = predicate(src)
+    p.op match
+      case PredicateOp.And(Vector(Predicate(PredicateOp.Not(inner), _))) =>
+        assertEquals(inner.params.keyCaseSensitive, Some(true))
+      case other => fail(s"expected and[not], got $other")
+    assert(p.toJson.semanticEquals(parse(src)))
+
+  test("an imposter whose stub sets keyCaseSensitive reads back (#211)"):
+    val src =
+      """{"protocol":"http","stubs":[{"predicates":[{"keyCaseSensitive":true,
+        |"equals":{"headers":{"X-A":"1"}}}],"responses":[{"is":{"statusCode":200}}]}]}""".stripMargin
+        .replace("\n", "")
+    val d = decode(src)
+    assertEquals(d.stubs.head.predicates.head.params.keyCaseSensitive, Some(true))
+    assert(d.toJson.semanticEquals(parse(src)))
+
   test("_behaviors wait round-trips as both a fixed number and an inject"):
     val fixed = """{"is":{"statusCode":200},"_behaviors":{"wait":100}}"""
     val inject =

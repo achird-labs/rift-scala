@@ -99,6 +99,29 @@ class DslSpec extends munit.FunSuite:
     assertEquals(stub.predicates.head.params.caseSensitive, true)
     assertEquals(stub.predicates.head.params.except, Some("""\d+"""))
 
+  test("keyCaseSensitive(false) emits an explicit false on every predicate (#211)"):
+    val stub = on(GET, "/k").where(body.is("A")).keyCaseSensitive(false).reply(ok).build
+    assertEquals(stub.predicates.map(_.params.keyCaseSensitive), Vector(Some(false), Some(false)))
+    assert(
+      stub.toJson.semanticEquals(
+        parse(
+          """{"predicates":[{"equals":{"method":"GET","path":"/k"},"keyCaseSensitive":false},
+          |{"equals":{"body":"A"},"keyCaseSensitive":false}],
+          |"responses":[{"is":{"statusCode":200}}]}""".stripMargin.replace("\n", "")
+        )
+      ),
+      stub.toJson.render
+    )
+
+  test("keyCaseSensitive is independent of caseSensitive (#211)"):
+    val stub = onRequest.where(path.is("/k")).caseSensitive.keyCaseSensitive(false).reply(ok).build
+    val params = stub.predicates.head.params
+    assertEquals((params.caseSensitive, params.keyCaseSensitive), (true, Some(false)))
+
+  test("a stub that never calls keyCaseSensitive emits no keyCaseSensitive key (#211)"):
+    val stub = on(GET, "/k").caseSensitive.reply(ok).build
+    assertEquals(stub.toJson.render.contains("keyCaseSensitive"), false)
+
   test("caseSensitive(false) forces an explicit `false` onto the wire (#57)"):
     val stub = onRequest.where(path.is("/case")).caseSensitive(false).reply(ok).build
     val params = stub.predicates.head.params

@@ -48,15 +48,6 @@ object ClientAuth:
         case None => Right(None)
     yield ClientAuth(mutualAuth, reject, ca)
 
-  /** A present boolean, kept distinct from absent so `"mutualAuth": false` round-trips. */
-  private def optBoolean(
-      fields: Vector[(String, Json)],
-      key: String
-  ): Either[JsonError.Decode, Option[Boolean]] = fields.field(key) match
-    case Some(Json.Bool(b)) => Right(Some(b))
-    case Some(_) => Left(JsonError.Decode("expected a boolean", Vector.empty).under(key))
-    case None => Right(None)
-
 /** The `ca` trust anchors, keeping the engine's two spellings: one PEM string, or an array. */
 enum CaCertificates:
   case Single(pem: String)
