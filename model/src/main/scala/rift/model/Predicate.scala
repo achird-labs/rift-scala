@@ -66,7 +66,13 @@ final case class PredicateParams(
       * `"caseSensitive": false` must re-emit as `false`, not vanish — `semanticEquals` is strict
       * about object size, so dropping a key the source had is a round-trip bug, not a no-op.
       */
-    caseSensitiveExplicit: Boolean = false
+    caseSensitiveExplicit: Boolean = false,
+    /** Case sensitivity of field *keys* — form, query and header names and JSON object keys. `None`
+      * means the key is absent, and the engine then inherits `caseSensitive`; it must stay absent
+      * on the wire, because an emitted `false` would turn a case-sensitive predicate's key matching
+      * insensitive.
+      */
+    keyCaseSensitive: Option[Boolean] = None
 ):
   def toJsonFields: Vector[(String, Json)] =
     Vector(
@@ -77,6 +83,7 @@ final case class PredicateParams(
       if caseSensitive || caseSensitiveExplicit then
         Some("caseSensitive" -> Json.Bool(caseSensitive))
       else None,
+      keyCaseSensitive.map(b => "keyCaseSensitive" -> Json.Bool(b)),
       except.map(e => "except" -> Json.Str(e))
     ).flatten
 
@@ -86,9 +93,16 @@ object PredicateParams:
   def fromJson(fields: Vector[(String, Json)]): Either[JsonError.Decode, PredicateParams] =
     for
       caseSensitive <- optBool(fields, "caseSensitive", false)
+      keyCaseSensitive <- optBoolean(fields, "keyCaseSensitive")
       except <- optString(fields, "except")
       selector <- decodeSelector(fields)
-    yield PredicateParams(caseSensitive, except, selector, fields.field("caseSensitive").isDefined)
+    yield PredicateParams(
+      caseSensitive,
+      except,
+      selector,
+      fields.field("caseSensitive").isDefined,
+      keyCaseSensitive
+    )
 
   private def decodeSelector(
       fields: Vector[(String, Json)]
@@ -130,7 +144,7 @@ final case class Predicate(op: PredicateOp, params: PredicateParams = PredicateP
     Json.Obj(params.toJsonFields :+ (opKey -> opValue))
 
 object Predicate:
-  private val paramKeys = Set("jsonpath", "xpath", "caseSensitive", "except")
+  private val paramKeys = Set("jsonpath", "xpath", "caseSensitive", "keyCaseSensitive", "except")
 
   def fromJson(json: Json): Either[JsonError.Decode, Predicate] =
     for

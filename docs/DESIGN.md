@@ -310,7 +310,9 @@ enum PredicateOp:
 final case class PredicateParams(
   caseSensitive: Boolean               = false,
   except: Option[String]               = None,
-  selector: Option[PredicateSelector]  = None
+  selector: Option[PredicateSelector]  = None,
+  caseSensitiveExplicit: Boolean       = false, // re-emit an explicit "caseSensitive": false
+  keyCaseSensitive: Option[Boolean]    = None   // None = absent: the engine applies caseSensitive to keys
 )
 
 enum PredicateSelector:
@@ -429,6 +431,7 @@ final class StubBuilder[S <: StubPhase] private[dsl] (...) extends RequestMatch:
   def where(predicate: PredicateBuilder): StubBuilder[S]
   def caseSensitive: StubBuilder[S]                             // sugar for caseSensitive(true)
   def caseSensitive(value: Boolean): StubBuilder[S]             // explicit false pins the key on the wire
+  def keyCaseSensitive(value: Boolean): StubBuilder[S]          // field-key matching; unset inherits caseSensitive
   def except(jsonField: String): StubBuilder[S]
   def reply(response: ResponseBuilder): StubBuilder[StubPhase.Complete]
   def thenReply(response: ResponseBuilder)                      // response cycling

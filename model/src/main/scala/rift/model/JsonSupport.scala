@@ -41,6 +41,16 @@ private[model] object JsonSupport:
       case Some(_) => Left(JsonError.Decode("expected a boolean", Vector.empty).under(key))
       case None => Right(default)
 
+  /** A present boolean, kept distinct from absent so an explicit `false` round-trips. */
+  def optBoolean(
+      fields: Vector[(String, Json)],
+      key: String
+  ): Either[JsonError.Decode, Option[Boolean]] =
+    fields.field(key) match
+      case Some(Json.Bool(b)) => Right(Some(b))
+      case Some(_) => Left(JsonError.Decode("expected a boolean", Vector.empty).under(key))
+      case None => Right(None)
+
   /** JavaScript truthiness of a JSON value: `false`, `null`, `0`/`-0` and `""` are falsy; every
     * other value is truthy, including `"false"`, `"0"`, `[]` and `{}`. JSON cannot carry `NaN`, the
     * one other falsy number.

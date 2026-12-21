@@ -13,6 +13,7 @@ final class StubBuilder[S <: StubPhase] private[dsl] (
     private val pathValue: Option[String],
     private val wherePredicates: Vector[Predicate],
     private val caseSensitiveFlag: Option[Boolean],
+    private val keyCaseSensitiveFlag: Option[Boolean],
     private val exceptField: Option[String],
     private val responsesValue: Vector[ResponseBuilder],
     private val nameValue: Option[String],
@@ -27,6 +28,7 @@ final class StubBuilder[S <: StubPhase] private[dsl] (
       pathValue: Option[String] = this.pathValue,
       wherePredicates: Vector[Predicate] = this.wherePredicates,
       caseSensitiveFlag: Option[Boolean] = this.caseSensitiveFlag,
+      keyCaseSensitiveFlag: Option[Boolean] = this.keyCaseSensitiveFlag,
       exceptField: Option[String] = this.exceptField,
       responsesValue: Vector[ResponseBuilder] = this.responsesValue,
       nameValue: Option[String] = this.nameValue,
@@ -40,6 +42,7 @@ final class StubBuilder[S <: StubPhase] private[dsl] (
       pathValue,
       wherePredicates,
       caseSensitiveFlag,
+      keyCaseSensitiveFlag,
       exceptField,
       responsesValue,
       nameValue,
@@ -67,7 +70,8 @@ final class StubBuilder[S <: StubPhase] private[dsl] (
         Vector(Predicate(PredicateOp.Equals(Fields(Vector("path" -> Json.Str(p))))))
       case (None, None) => Vector.empty
     val base = fromOn ++ wherePredicates
-    if caseSensitiveFlag.isEmpty && exceptField.isEmpty then base else base.map(applyStubParams)
+    if caseSensitiveFlag.isEmpty && keyCaseSensitiveFlag.isEmpty && exceptField.isEmpty then base
+    else base.map(applyStubParams)
 
   private def applyStubParams(p: Predicate): Predicate =
     p.copy(params =
@@ -76,6 +80,7 @@ final class StubBuilder[S <: StubPhase] private[dsl] (
         // including an explicit `false`, which `caseSensitiveExplicit` re-emits rather than dropping.
         caseSensitive = caseSensitiveFlag.getOrElse(p.params.caseSensitive),
         caseSensitiveExplicit = caseSensitiveFlag.isDefined || p.params.caseSensitiveExplicit,
+        keyCaseSensitive = keyCaseSensitiveFlag.orElse(p.params.keyCaseSensitive),
         except = exceptField.orElse(p.params.except)
       )
     )
@@ -90,6 +95,13 @@ final class StubBuilder[S <: StubPhase] private[dsl] (
     * the flag off round-trips exactly.
     */
   def caseSensitive(value: Boolean): StubBuilder[S] = withState(caseSensitiveFlag = Some(value))
+
+  /** Set `keyCaseSensitive` on every predicate: whether form, query and header names and JSON
+    * object keys match case-sensitively. Never calling it leaves the key off the wire, and the
+    * engine then applies the `caseSensitive` setting to keys too.
+    */
+  def keyCaseSensitive(value: Boolean): StubBuilder[S] =
+    withState(keyCaseSensitiveFlag = Some(value))
 
   def except(jsonField: String): StubBuilder[S] = withState(exceptField = Some(jsonField))
 
@@ -131,6 +143,7 @@ private def emptyStub(
     method,
     path,
     Vector.empty,
+    None,
     None,
     None,
     Vector.empty,
