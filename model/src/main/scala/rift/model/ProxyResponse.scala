@@ -11,7 +11,7 @@ import JsonSupport.*
 enum RequestField:
   case Method, Path, Query, Headers, Body
 
-  private def wireName: String = this match
+  private[rift] def wireName: String = this match
     case RequestField.Method => "method"
     case RequestField.Path => "path"
     case RequestField.Query => "query"

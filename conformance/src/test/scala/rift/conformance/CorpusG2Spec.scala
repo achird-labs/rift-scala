@@ -28,7 +28,8 @@ import rift.model.*
   *     DSL authoring gap, it's scope: the DSL authors imposter *behavior*; `_verify` only exists to
   *     drive this corpus's own replay assertions (G3). G1 already proves `_verify` itself survives
   *     the raw round-trip untouched. This bucket also drops an inert `_rift.flowState.backend:
-  *     "inmemory"` before comparing (see `stripInertBackend`).
+  *     "inmemory"` before comparing (see `stripInertBackend`), and reads a bare-object
+  *     `_behaviors.copy`/`lookup` as the one-element array the DSL writes (see `arrayBareEntries`).
   *   - `notDslExpressible` — a one-line reason each: either an engine feature gated behind a
   *     `requires` capability beyond the typed DSL's authoring surface (injection/proxy scripting),
   *     or a genuine DSL surface gap this run surfaced.
@@ -45,6 +46,24 @@ object CorpusG2Spec extends ZIOSpecDefault:
     case Json.Obj(fields) =>
       Json.Obj(fields.collect { case (k, v) if k != "_verify" => k -> stripVerify(v) })
     case Json.Arr(items) => Json.Arr(items.map(stripVerify))
+    case other => other
+
+  /** Rewrites a bare-object `_behaviors.copy` / `_behaviors.lookup` as the one-element array the
+    * DSL writes. Mountebank and the engine read the two spellings the same (the model decodes both
+    * and keeps which one it saw), and rift.dsl always authors the array, so the corpus's bare
+    * spelling is a difference of form, not of content (#214). Nothing else is rewritten.
+    */
+  private[conformance] def arrayBareEntries(json: Json): Json = json match
+    case Json.Obj(fields) =>
+      Json.Obj(fields.map {
+        case ("_behaviors", Json.Obj(bs)) =>
+          "_behaviors" -> Json.Obj(bs.map {
+            case (k @ ("copy" | "lookup"), entry: Json.Obj) => k -> Json.Arr(Vector(entry))
+            case other => other
+          })
+        case (k, v) => k -> arrayBareEntries(v)
+      })
+    case Json.Arr(items) => Json.Arr(items.map(arrayBareEntries))
     case other => other
 
   /** Drops `_rift.flowState.backend` when it is `"inmemory"`, which the engine-canonical corpus
@@ -419,6 +438,137 @@ object CorpusG2Spec extends ZIOSpecDefault:
       )
       .build
 
+  // ── 03 · Behaviors — wait, repeat, decorate, copy and a regex-keyed lookup (#214). ──────────
+  private def build03: ImposterDefinition =
+    imposter("03 · Behaviors (wait, repeat, decorate, copy, lookup)")
+      .port(4503)
+      .record
+      .stub(
+        onRequest
+          .where(path.is("/slow"))
+          .named("wait — fixed 1500ms delay")
+          .reply(ok.json("""{"note":"delayed 1.5s"}""").after(1500.millis))
+      )
+      .stub(
+        onRequest
+          .where(path.is("/slow-range"))
+          .named("wait — random delay between 200ms and 1200ms")
+          .reply(ok.json("""{"note":"delayed 200-1200ms"}""").afterBetween(200.millis, 1200.millis))
+      )
+      .stub(
+        onRequest
+          .where(path.is("/retry-me"))
+          .named("repeat — fail 503 twice, then 200 (sequence cycles)")
+          .reply(status(503).json("""{"error":"try again"}""").repeat(2))
+          .thenReply(ok.json("""{"ok":true}"""))
+      )
+      .stub(
+        onRequest
+          .where(path.is("/decorated"))
+          .named(
+            "decorate — JS post-processes the response (adds a header) [needs --allow-injection]"
+          )
+          .reply(
+            ok.header("Content-Type", "application/json")
+              .json("""{"decorated":false}""")
+              .decorate(
+                "function (request, response) { response.headers['X-Decorated-By'] = 'rift'; " +
+                  "response.body = response.body.replace('false', 'true'); }"
+              )
+          )
+      )
+      .stub(
+        onRequest
+          .where(path.matches("""^/orders/\d+$"""))
+          .named("copy — pull the numeric id out of the path into the body")
+          .reply(
+            ok.header("Content-Type", "application/json")
+              .header("X-Order-Id", "${orderId}")
+              .json("""{"orderId":"${orderId}","status":"shipped"}""")
+              .copy(path, "${orderId}", regex("""/orders/(\d+)"""))
+          )
+      )
+      .stub(
+        onRequest
+          .where(path.is("/greet"))
+          .named("copy — pull a query parameter (?user=) into the response")
+          .reply(
+            ok.header("Content-Type", "application/json")
+              .json("""{"greeting":"hello ${user}"}""")
+              .copy(query("user"), "${user}", regex("(.*)"))
+          )
+      )
+      .stub(
+        onRequest
+          .where(path.matches("""^/catalog/\d+$"""))
+          .named("lookup — enrich the response from data/products.csv by id in the path")
+          .reply(
+            ok.header("Content-Type", "application/json")
+              .json(
+                """{"id":"${row}[id]","name":"${row}[name]","price":"${row}[price]","category":"${row}[category]"}"""
+              )
+              .lookup(
+                copyFrom(path),
+                "data/products.csv",
+                "id",
+                "${row}",
+                extractWith = regex("""/catalog/(\d+)""")
+              )
+          )
+      )
+      .build
+
+  // ── 16 · Advanced behaviors — header/jsonpath copy, regex lookup key, bare wait script (#214). ─
+  private def build16: ImposterDefinition =
+    imposter("16 · Advanced behaviors (issue #254 §D3)")
+      .port(4516)
+      .record
+      .stub(
+        onRequest
+          .where(path.is("/from-header"))
+          .named("copy — from a request header into the body")
+          .reply(
+            ok.header("Content-Type", "application/json")
+              .json("""{"requestId":"${rid}"}""")
+              .copy(header("X-Request-Id"), "${rid}", regex(".*"))
+          )
+      )
+      .stub(
+        onRequest
+          .where(path.is("/from-json"))
+          .named("copy — extract a JSON field from the body via jsonpath")
+          .reply(ok.text("who=${who}").copy(body, "${who}", jsonPathUsing("$.user.name")))
+      )
+      .stub(
+        onRequest
+          .where(path.matches("^/catalog/[0-9]+$"))
+          .named("lookup — enrich the response from products.csv by id")
+          .reply(
+            ok.header("Content-Type", "application/json")
+              .json("""{"name":"${row}[name]","price":"${row}[price]"}""")
+              .lookup(
+                copyFrom(path),
+                "data/products.csv",
+                "id",
+                "${row}",
+                extractWith = regex("/catalog/([0-9]+)")
+              )
+          )
+      )
+      .stub(
+        onRequest
+          .where(path.is("/slow-fn"))
+          .named("wait — JS function returning a fixed delay")
+          .reply(ok.text("waited").afterScript("function(){ return 400; }"))
+      )
+      .stub(
+        onRequest
+          .where(path.is("/decorate-rhai"))
+          .named("decorate — Rhai native, mutate response body in place")
+          .reply(ok.text("orig").decorate("response.body = \"rhai-decorated\";"))
+      )
+      .build
+
   private val dslExpressible: Map[String, ImposterDefinition] = Map(
     "01-basic-rest" -> build01,
     "15-predicate-modifiers" -> build15,
@@ -432,18 +582,18 @@ object CorpusG2Spec extends ZIOSpecDefault:
     // is stripped — the DSL surface gaps that used to bar them (explicit `caseSensitive:false`,
     // error-fault headers) are closed by #57.
     "02-predicates" -> build02,
+    "03-behaviors" -> build03,
+    "16-behaviors-advanced" -> build16,
     "17-faults-and-binary" -> build17
   )
 
   private val notDslExpressible: Map[String, String] = Map(
-    "03-behaviors" -> "requires injection — wait/repeat/decorate/copy/lookup scripting beyond the typed DSL surface.",
     "05-scripting-engines" -> "requires injection — rhai/javascript scripting engines are an escape-hatch feature.",
     "06-stateful-retry" -> "requires injection — flow-state-driven scripted retries beyond the typed DSL surface.",
     "07-proxy-record" -> "requires proxy — proxy + record/replay is an imposter-level engine behavior, not stub authoring.",
     "13-js-config-decorate" -> "requires injection — Mountebank `config =>` / Rhai decorate conventions.",
     "14-verify-annotations" -> "purpose-built to exercise the `_verify` annotation surface itself, not DSL authoring.",
-    "16-behaviors-advanced" -> "requires injection — advanced behaviors (issue #254 §D3) beyond the typed DSL surface.",
-    "20-migration-compat" -> "requires injection + proxy — Mountebank migration-tool compat forms beyond the typed DSL."
+    "20-migration-compat" -> "Mountebank migration spellings the DSL writes only in canonical form: string statusCode, `rules`, the `behaviors` array, `proxy: null`, `_mode: text`."
   )
 
   def spec = suite("G2 — DSL expressibility (issue #6, engine-free)")(
@@ -459,7 +609,7 @@ object CorpusG2Spec extends ZIOSpecDefault:
         test(s"$id is expressible via rift.dsl modulo _verify") {
           assertTrue(
             built.toJson.semanticEquals(
-              stripInertBackend(stripVerify(Corpus.imposterJson(fixtureById(id))))
+              arrayBareEntries(stripInertBackend(stripVerify(Corpus.imposterJson(fixtureById(id)))))
             )
           )
         }
@@ -477,6 +627,20 @@ object CorpusG2Spec extends ZIOSpecDefault:
           """{"_rift":{"flowState":{"backend":"redis","ttlSeconds":5}}}""",
         strip("""{"backend":"inmemory","_rift":{"metrics":{"backend":"inmemory"}}}""") ==
           """{"backend":"inmemory","_rift":{"metrics":{"backend":"inmemory"}}}"""
+      )
+    },
+    test("arrayBareEntries wraps only a bare _behaviors.copy/lookup object") {
+      def norm(s: String): String =
+        arrayBareEntries(
+          Json.parse(s).fold(e => throw new AssertionError(e.toString), identity)
+        ).render
+      assertTrue(
+        norm("""{"_behaviors":{"copy":{"a":1},"lookup":{"b":2},"wait":{"min":1,"max":2}}}""") ==
+          """{"_behaviors":{"copy":[{"a":1}],"lookup":[{"b":2}],"wait":{"min":1,"max":2}}}""",
+        norm("""{"_behaviors":{"copy":[{"a":1}]}}""") == """{"_behaviors":{"copy":[{"a":1}]}}""",
+        norm(
+          """{"copy":{"a":1},"x":{"lookup":{"b":2}}}"""
+        ) == """{"copy":{"a":1},"x":{"lookup":{"b":2}}}"""
       )
     },
     test("every corpus fixture is accounted for in the expressible/not-expressible split") {
