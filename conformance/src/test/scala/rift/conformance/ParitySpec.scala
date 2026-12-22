@@ -32,8 +32,9 @@ enum Support:
   * `connect`, ...): javac-interop "static forwarders" put the companion object's public methods
   * onto the trait/class's own bytecode too, so they're visible via the same single `Class.forName`
   * call. Handle-level operations (`ImposterHandle`/`InterceptHandle`/... members) are declared on
-  * *different* classes the check never loads, so those rows stay curated by hand, same as fs2/kyo
-  * (see the reflection test's own comment for why).
+  * *different* classes the check never loads, so those rows stay curated by hand
+  * (`HandleParitySpec` checks the handles agree with each other and with the bridge), same as
+  * fs2/kyo (see the reflection test's own comment for why).
   */
 final case class Op(
     category: String,
@@ -263,23 +264,47 @@ object Inventory:
     Op("Handle ops", "scenarios", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
     Op("Handle ops", "space", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
     Op("Handle ops", "flowState", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
+    Op("Handle ops", "name", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
+    Op(
+      "Handle ops",
+      "scenarios.state (per-flow)",
+      zio = Yes,
+      cats = Yes,
+      fs2 = ViaCats,
+      pure = Yes
+    ),
+    Op(
+      "Handle ops",
+      "scenarios.setState (per-flow)",
+      zio = Yes,
+      cats = Yes,
+      fs2 = ViaCats,
+      pure = Yes
+    ),
+    Op(
+      "Handle ops",
+      "space.addStub (model Stub)",
+      zio = Yes,
+      cats = Yes,
+      fs2 = ViaCats,
+      pure = Yes
+    ),
+    Op("Handle ops", "space.recorded (matching)", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
 
     // ── Streaming — the cursor request tail. zio has its own `ZStream` tail on `ImposterHandle`;
-    // cats exposes only the baseline `recordedPage`/`recordedSince` pagination the tail is built on
-    // (no bare-cats-effect `Stream` type to build one with); fs2 builds the actual `fs2.Stream` tail
-    // on top of that cats pagination; pure has no effect system to drive polling with at all. ─────
+    // fs2 builds an `fs2.Stream` tail on cats' pagination; cats (no bare-cats-effect `Stream` type)
+    // and pure (no effect system to poll with) have no stream. Every backend has the one-shot
+    // `recordedPage`/`recordedSince` page reads the tails are built on (#212). ─────────────────
     Op("Streaming", "requests / requestStream", zio = Yes, cats = No, fs2 = Yes, pure = No),
     Op("Streaming", "requestEvents", zio = Yes, cats = No, fs2 = Yes, pure = No),
-    Op("Streaming", "recordedPage", zio = No, cats = Yes, fs2 = ViaCats, pure = No),
-    Op("Streaming", "recordedSince", zio = No, cats = Yes, fs2 = ViaCats, pure = No),
+    Op("Streaming", "recordedPage", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
+    Op("Streaming", "recordedSince", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
     Op("Streaming", "pipes.matching", zio = No, cats = No, fs2 = Yes, pure = No),
     Op("Streaming", "pipes.received", zio = No, cats = No, fs2 = Yes, pure = No),
     Op("Streaming", "awaitRequests", zio = No, cats = No, fs2 = Yes, pure = No),
 
     // ── The same cursor tail, scoped to one flow space (#129). Availability mirrors the imposter
-    // rows above exactly — zio streams, cats pages, fs2 streams over cats, pure has nothing to poll
-    // with — because each is a verbatim mirror of the imposter shape. Unusable on the embedded
-    // transport (it throws): see `rift.bridge.SpaceHandle`. ────────────────────────────────────
+    // rows above exactly, because each is a verbatim mirror of the imposter shape. ─────────────
     Op(
       "Space streaming",
       "space.requests / requestStream",
@@ -289,8 +314,8 @@ object Inventory:
       pure = No
     ),
     Op("Space streaming", "space.requestEvents", zio = Yes, cats = No, fs2 = Yes, pure = No),
-    Op("Space streaming", "space.recordedPage", zio = No, cats = Yes, fs2 = ViaCats, pure = No),
-    Op("Space streaming", "space.recordedSince", zio = No, cats = Yes, fs2 = ViaCats, pure = No),
+    Op("Space streaming", "space.recordedPage", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
+    Op("Space streaming", "space.recordedSince", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
 
     // ── admin SSE event stream (issue #87) — declared directly on `Rift`/`Rift[F]` (reflectable),
     // but under two DIFFERENT names: zio/pure share the literal name `events`, cats names its

@@ -6,7 +6,7 @@ import zio.*
 import zio.stream.ZStream
 
 import rift.RiftError
-import rift.bridge.{ImposterDefinition, RecordSpec, TailEvent, TailFilter}
+import rift.bridge.{ImposterDefinition, RecordSpec, RecordedPage, TailEvent, TailFilter}
 import rift.dsl.{RequestMatch, StubBuilder, StubPhase}
 import rift.model.{
   FlowId,
@@ -35,6 +35,7 @@ private[testkit] final class FakeImposterHandle(
 
   def port: Port = unreachable
   def uri: URI = unreachable
+  def name: IO[RiftError, Option[String]] = ZIO.die(new NotImplementedError)
   def definition: IO[RiftError, ImposterDefinition] = ZIO.die(new NotImplementedError)
   def addStub(stub: StubBuilder[StubPhase.Complete]): IO[RiftError, StubRef] =
     ZIO.die(new NotImplementedError)
@@ -47,6 +48,10 @@ private[testkit] final class FakeImposterHandle(
   def stub(id: StubId): IO[RiftError, StubRef] = ZIO.die(new NotImplementedError)
   def recorded: IO[RiftError, Chunk[RecordedRequest]] = ZIO.die(new NotImplementedError)
   def recorded(matching: RequestMatch): IO[RiftError, Chunk[RecordedRequest]] =
+    ZIO.die(new NotImplementedError)
+  def recordedPage(filters: TailFilter*): IO[RiftError, RecordedPage] =
+    ZIO.die(new NotImplementedError)
+  def recordedSince(cursor: Long, filters: TailFilter*): IO[RiftError, RecordedPage] =
     ZIO.die(new NotImplementedError)
   def clearRecorded: IO[RiftError, Unit] = ZIO.die(new NotImplementedError)
   def clearRecorded(filters: Chunk[TailFilter]): IO[RiftError, Unit] =

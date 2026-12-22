@@ -209,6 +209,17 @@ final class ScenariosHandle private[bridge] (underlying: JScenarios):
         .map(s => rift.model.ScenarioStatus(s.name(), s.state()))
     )
   def state(name: String): String = FacadeBoundary.run(underlying.state(name))
+
+  /** Scenario `name`'s state within one flow of a correlated imposter, read from `list(flowId)`:
+    * the facade has no per-flow `state` read. A scenario that flow does not hold raises
+    * `RiftError.InvalidDefinition`.
+    */
+  def state(name: String, flowId: String): String =
+    list(flowId)
+      .find(_.name == name)
+      .map(_.state)
+      .getOrElse(throw RiftError.InvalidDefinition(s"no scenario '$name' for flow $flowId", None))
+
   def setState(name: String, state: String): Unit =
     FacadeBoundary.run(underlying.setState(name, state))
 

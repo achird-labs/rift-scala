@@ -129,3 +129,68 @@ class EmbeddedSmokeSpec extends CatsEffectSuite:
         )
       yield ()
     }
+
+  // #212: the handle members cats lacked against the bridge and the zio handle.
+  private val http = java.net.http.HttpClient.newHttpClient()
+
+  private def send(port: Port, path: String, flow: String): IO[Int] = IO.blocking {
+    val req = java.net.http.HttpRequest
+      .newBuilder(java.net.URI.create(s"http://127.0.0.1:${Port.value(port)}$path"))
+      .header("X-Flow", flow)
+      .build()
+    http.send(req, java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode()
+  }
+
+  private def flow(id: String): rift.model.FlowId =
+    rift.model.FlowId.from(id).fold(e => fail(e), identity)
+
+  test("embedded: name, per-flow scenarios, model-stub spaces, filtered and paged reads (#212)"):
+    requireEmbedded(Rift.isEmbeddedAvailable)
+
+    val (alice, bob) = (flow("alice"), flow("bob"))
+    val invoice =
+      scenario("invoice").when("Started", get("/pay")).respond(ok).goTo("Paid").stubs.head
+    Rift.embedded[IO].use { rift =>
+      for
+        imp <- rift.create(
+          imposter("parity").port(0).record.flowState(inMemoryFlowState.flowIdFromHeader("X-Flow"))
+        )
+        name <- imp.name
+        _ = assertEquals(name, Some("parity"))
+        _ <- imp.space(alice).addStub(invoice)
+        _ <- imp.space(bob).addStub(invoice)
+        _ <- imp.space(alice).addStub(get("/other").reply(ok))
+        _ <- imp.scenarios.setState("invoice", "Paid", alice)
+        _ <- imp.scenarios.setState("invoice", "Shipped", bob)
+        aliceState <- imp.scenarios.state("invoice", alice)
+        bobState <- imp.scenarios.state("invoice", bob)
+        _ = assertEquals((aliceState, bobState), ("Paid", "Shipped"))
+        unknown <- imp.scenarios.state("nope", alice).attempt
+        _ = assert(
+          unknown.left.exists(_.isInstanceOf[_root_.rift.RiftError.InvalidDefinition]),
+          unknown.toString
+        )
+        aliceStubs <- imp.space(alice).stubs
+        bobStubs <- imp.space(bob).stubs
+        _ = assertEquals((aliceStubs.size, bobStubs.size), (2, 1))
+        _ <- send(imp.port, "/pay", "alice")
+        _ <- send(imp.port, "/other", "alice")
+        _ <- send(imp.port, "/other", "bob")
+        // bob's `/other` must not show in alice's space: a flow-blind read would return it too
+        matched <- imp.space(alice).recorded(get("/other"))
+        _ = assertEquals(matched.map(_.path), Vector("/other"))
+        page <- imp.space(alice).recordedPage()
+        _ = assertEquals(page.requests.map(_.path), Vector("/pay", "/other"))
+        impPage <- imp.recordedPage()
+        _ = assertEquals(impPage.requests.map(_.path), Vector("/pay", "/other", "/other"))
+        cursor = page.nextIndex.getOrElse(fail(s"no cursor on $page"))
+        impCursor = impPage.nextIndex.getOrElse(fail(s"no cursor on $impPage"))
+        _ <- send(imp.port, "/pay", "bob")
+        _ <- send(imp.port, "/other", "alice")
+        newer <- imp.space(alice).recordedSince(cursor)
+        _ = assertEquals(newer.requests.map(_.path), Vector("/other"))
+        impNewer <- imp.recordedSince(impCursor)
+        _ = assertEquals(impNewer.requests.map(_.path), Vector("/pay", "/other"))
+        _ <- imp.delete
+      yield ()
+    }

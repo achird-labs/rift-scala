@@ -111,6 +111,11 @@ extends/reuses the cats surface's types directly · `parked (#11)` no `kyo` buil
 | `scenarios` | ✓ | ✓ | via cats | ✓ | parked (#11) |
 | `space` | ✓ | ✓ | via cats | ✓ | parked (#11) |
 | `flowState` | ✓ | ✓ | via cats | ✓ | parked (#11) |
+| `name` | ✓ | ✓ | via cats | ✓ | parked (#11) |
+| `scenarios.state (per-flow)` | ✓ | ✓ | via cats | ✓ | parked (#11) |
+| `scenarios.setState (per-flow)` | ✓ | ✓ | via cats | ✓ | parked (#11) |
+| `space.addStub (model Stub)` | ✓ | ✓ | via cats | ✓ | parked (#11) |
+| `space.recorded (matching)` | ✓ | ✓ | via cats | ✓ | parked (#11) |
 
 ### Streaming
 
@@ -118,8 +123,8 @@ extends/reuses the cats surface's types directly · `parked (#11)` no `kyo` buil
 |---|---|---|---|---|---|
 | `requests / requestStream` | ✓ | ✗ | ✓ | ✗ | parked (#11) |
 | `requestEvents` | ✓ | ✗ | ✓ | ✗ | parked (#11) |
-| `recordedPage` | ✗ | ✓ | via cats | ✗ | parked (#11) |
-| `recordedSince` | ✗ | ✓ | via cats | ✗ | parked (#11) |
+| `recordedPage` | ✓ | ✓ | via cats | ✓ | parked (#11) |
+| `recordedSince` | ✓ | ✓ | via cats | ✓ | parked (#11) |
 | `pipes.matching` | ✗ | ✗ | ✓ | ✗ | parked (#11) |
 | `pipes.received` | ✗ | ✗ | ✓ | ✗ | parked (#11) |
 | `awaitRequests` | ✗ | ✗ | ✓ | ✗ | parked (#11) |
@@ -132,5 +137,5 @@ extends/reuses the cats surface's types directly · `parked (#11)` no `kyo` buil
 |---|---|---|---|---|---|
 | `space.requests / requestStream` | ✓ | ✗ | ✓ | ✗ | parked (#11) |
 | `space.requestEvents` | ✓ | ✗ | ✓ | ✗ | parked (#11) |
-| `space.recordedPage` | ✗ | ✓ | via cats | ✗ | parked (#11) |
-| `space.recordedSince` | ✗ | ✓ | via cats | ✗ | parked (#11) |
+| `space.recordedPage` | ✓ | ✓ | via cats | ✓ | parked (#11) |
+| `space.recordedSince` | ✓ | ✓ | via cats | ✓ | parked (#11) |

@@ -275,6 +275,7 @@ class InterceptBuilderSpec extends FunSuite:
     private def raise[A]: IO[A] = IO.raiseError(new NotImplementedError)
     def port: Port = nope
     def uri: URI = nope
+    def name: IO[Option[String]] = raise
     def definition: IO[ImposterDefinition] = raise
     def addStub(stub: StubBuilder[StubPhase.Complete]): IO[StubRef[IO]] = raise
     def addStub(stub: StubBuilder[StubPhase.Complete], index: Int): IO[StubRef[IO]] = raise

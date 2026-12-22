@@ -885,12 +885,15 @@ trait Scenarios:
 trait SpaceHandle:
   def flowId: FlowId
   def addStub(stub: StubBuilder[StubPhase.Complete]): IO[RiftError, StubRef]
+  def addStub(stub: Stub): IO[RiftError, StubRef]
   def stubs: IO[RiftError, Chunk[Stub]]
   def recorded: IO[RiftError, Chunk[RecordedRequest]]
-  // The imposter tail scoped to one flow (#129). cats exposes recordedPage/recordedSince instead;
-  // fs2 gets space.requestStream/requestEvents; pure omits it (nothing to poll with).
-  // TailFilter.Flow is rejected — the space already scopes by flow. Throws on the embedded
-  // transport, which refuses server-side match filters.
+  def recorded(matching: RequestMatch): IO[RiftError, Chunk[RecordedRequest]]
+  def recordedPage(filters: TailFilter*): IO[RiftError, RecordedPage]          // one-shot, every backend
+  def recordedSince(cursor: Long, filters: TailFilter*): IO[RiftError, RecordedPage]
+  // The imposter tail scoped to one flow (#129). fs2 gets space.requestStream/requestEvents; cats
+  // and pure have no stream, only the recordedPage/recordedSince pair above.
+  // TailFilter.Flow is rejected — the space already scopes by flow.
   def requests(pollEvery: Duration, filters: Chunk[TailFilter]): ZStream[Any, RiftError, RecordedRequest]
   def requestEvents(pollEvery: Duration, filters: Chunk[TailFilter]): ZStream[Any, RiftError, TailEvent]
   def verify(matching: RequestMatch, times: Times = Times.atLeastOnce): IO[RiftError, Unit]
@@ -1233,7 +1236,8 @@ final class Rift private (connector: RiftConnector) extends AutoCloseable:
   def create(builder: ImposterBuilder): Either[RiftError, Imposter]
   def imposter(port: Port): Either[RiftError, Imposter]
   def deleteAll(): Either[RiftError, Unit]
-  // ... same surface, Either-shaped; Imposter mirrors ImposterHandle
+  // ... same surface, Either-shaped; Imposter mirrors ImposterHandle, including the one-shot
+  // recordedPage/recordedSince page reads — only the request *streams* are absent (#212)
   def events(config: EventStreamConfig = EventStreamConfig()): Either[RiftError, Events]  // #87
   def eventsUnsafe(config: EventStreamConfig = EventStreamConfig()): Events               // throws
   def close(): Unit

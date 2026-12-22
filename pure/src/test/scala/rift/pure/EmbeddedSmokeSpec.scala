@@ -114,3 +114,71 @@ class EmbeddedSmokeSpec extends FunSuite:
         assert(thrown.getMessage.contains("already started"), thrown.getMessage)
       }
     }
+
+  // #212: the handle members pure lacked against the bridge and the zio handle.
+  private val http = java.net.http.HttpClient.newHttpClient()
+
+  private def send(port: Port, path: String, flow: String): Int =
+    val req = java.net.http.HttpRequest
+      .newBuilder(java.net.URI.create(s"http://127.0.0.1:${Port.value(port)}$path"))
+      .header("X-Flow", flow)
+      .build()
+    http.send(req, java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode()
+
+  private def flow(id: String): rift.model.FlowId =
+    rift.model.FlowId.from(id).fold(e => fail(e), identity)
+
+  private def right[A](result: Either[RiftError, A]): A =
+    result.fold(e => fail(e.toString), identity)
+
+  test("embedded: name, per-flow scenarios, model-stub spaces, filtered and paged reads (#212)"):
+    requireEmbedded(Rift.isEmbeddedAvailable)
+
+    val (alice, bob) = (flow("alice"), flow("bob"))
+    val invoice =
+      scenario("invoice").when("Started", get("/pay")).respond(ok).goTo("Paid").stubs.head
+    Using.resource(Rift.embeddedUnsafe()) { rift =>
+      val imp = right(
+        rift.create(
+          imposter("parity").port(0).record.flowState(inMemoryFlowState.flowIdFromHeader("X-Flow"))
+        )
+      )
+      assertEquals(imp.name, Right(Some("parity")))
+      right(imp.space(alice).addStub(invoice))
+      right(imp.space(bob).addStub(invoice))
+      right(imp.space(alice).addStub(get("/other").reply(ok)))
+      right(imp.scenarios.setState("invoice", "Paid", alice))
+      right(imp.scenarios.setState("invoice", "Shipped", bob))
+      assertEquals(imp.scenarios.state("invoice", alice), Right("Paid"))
+      assertEquals(imp.scenarios.state("invoice", bob), Right("Shipped"))
+      imp.scenarios.state("nope", alice) match
+        case Left(_: RiftError.InvalidDefinition) => ()
+        case other => fail(s"expected Left(InvalidDefinition), got $other")
+
+      assertEquals(imp.space(alice).stubs.map(_.size), Right(2))
+      assertEquals(imp.space(bob).stubs.map(_.size), Right(1))
+
+      send(imp.port, "/pay", "alice")
+      send(imp.port, "/other", "alice")
+      send(imp.port, "/other", "bob")
+      // bob's `/other` must not show in alice's space: a flow-blind read would return it too
+      assertEquals(right(imp.space(alice).recorded(get("/other"))).map(_.path), Vector("/other"))
+      val spacePage = right(imp.space(alice).recordedPage())
+      assertEquals(spacePage.requests.map(_.path), Vector("/pay", "/other"))
+      val impPage = right(imp.recordedPage())
+      assertEquals(impPage.requests.map(_.path), Vector("/pay", "/other", "/other"))
+
+      send(imp.port, "/pay", "bob")
+      send(imp.port, "/other", "alice")
+      val spaceCursor = spacePage.nextIndex.getOrElse(fail(s"no cursor on $spacePage"))
+      val impCursor = impPage.nextIndex.getOrElse(fail(s"no cursor on $impPage"))
+      assertEquals(
+        right(imp.space(alice).recordedSince(spaceCursor)).requests.map(_.path),
+        Vector("/other")
+      )
+      assertEquals(
+        right(imp.recordedSince(impCursor)).requests.map(_.path),
+        Vector("/pay", "/other")
+      )
+      right(imp.delete())
+    }

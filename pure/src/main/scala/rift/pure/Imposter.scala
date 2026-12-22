@@ -17,18 +17,21 @@ import rift.model.{
   VerifyDetail
 }
 import rift.dsl.{RequestMatch, StubBuilder, StubPhase}
-import rift.bridge.{ImposterDefinition, RecordSpec, TailFilter}
+import rift.bridge.{ImposterDefinition, RecordSpec, RecordedPage, TailFilter}
 
 /** Mirrors `rift.bridge.ImposterConnector` (DESIGN.md §5.11) 1:1, `Either[RiftError, _]`-shaped.
   *
-  * No cursor request tail (`requests`/`requests(pollEvery)` on the ZIO/Cats handles, or a
-  * `recordedPage`/`recordedSince` paging API): pure has no stream or effect system to drive polling
-  * with, so `recorded()` here is a one-shot snapshot, not a subscription.
+  * No request *stream* (`requests`/`requestEvents` on the ZIO handle, `requestStream` in fs2): pure
+  * has no stream or effect system to drive polling with. The one-shot page reads that stream is
+  * built on, `recordedPage`/`recordedSince`, are here, so a caller can page the journal itself.
   */
 final class Imposter private[pure] (private[pure] val connector: rift.bridge.ImposterConnector):
 
   def port: Port = connector.port
   def uri: URI = connector.uri
+
+  /** The imposter's name, read from its current definition — a call, unlike the cached `port`. */
+  def name: Either[RiftError, Option[String]] = catchRiftError(connector.name)
 
   def definition: Either[RiftError, ImposterDefinition] = catchRiftError(connector.definition)
 
@@ -58,6 +61,16 @@ final class Imposter private[pure] (private[pure] val connector: rift.bridge.Imp
 
   def recorded(matching: RequestMatch): Either[RiftError, Vector[RecordedRequest]] =
     catchRiftError(connector.recorded(matching))
+
+  /** One page of the recorded-request journal, `filters`-narrowed server-side; its `nextIndex` is
+    * the cursor for `recordedSince`.
+    */
+  def recordedPage(filters: TailFilter*): Either[RiftError, RecordedPage] =
+    catchRiftError(connector.recordedPage(filters*))
+
+  /** The strictly-newer page since `cursor`, a prior page's `nextIndex`. */
+  def recordedSince(cursor: Long, filters: TailFilter*): Either[RiftError, RecordedPage] =
+    catchRiftError(connector.recordedSince(cursor, filters*))
 
   /** Drop journal entries matching `filters` server-side, or the whole journal when `filters` is
     * empty — the same reading as `recordedPage`. Shares the `TailFilter` vocabulary, so it covers
@@ -125,25 +138,33 @@ final class StubRef private[pure] (underlying: rift.bridge.StubHandle):
 
 /** An imposter's named-scenario state machine (mirrors `rift.bridge.ScenariosHandle`).
   *
-  * `setState`/`reset` are NOT flow-scoped: the underlying facade (`io.github.achirdlabs.rift.
-  * Scenarios`) only exposes a flow-scoped `list`, not flow-scoped `setState`/`reset` — adding a
-  * `flowId` parameter here would silently no-op it rather than actually scope the call, so it is
-  * left off rather than faked (mirrors the ZIO/Cats handles' identical omission).
+  * The flowless `setState`/`reset` write every flow at once; the per-flow `setState(name, state,
+  * flowId)` writes a single flow's state on a correlated imposter. `reset` has no per-flow form, so
+  * a single flow returns to its initial state through a per-flow `setState` back to that value.
   */
 final class Scenarios private[pure] (underlying: rift.bridge.ScenariosHandle):
   def list(): Either[RiftError, Vector[ScenarioStatus]] = catchRiftError(underlying.list())
   def list(flowId: FlowId): Either[RiftError, Vector[ScenarioStatus]] =
     catchRiftError(underlying.list(FlowId.value(flowId)))
   def state(name: String): Either[RiftError, String] = catchRiftError(underlying.state(name))
+
+  /** Scenario `name`'s state within one flow of a correlated imposter, derived from `list(flowId)`;
+    * a scenario the flow does not hold is a `Left(RiftError.InvalidDefinition)`.
+    */
+  def state(name: String, flowId: FlowId): Either[RiftError, String] =
+    catchRiftError(underlying.state(name, FlowId.value(flowId)))
   def setState(name: String, state: String): Either[RiftError, Unit] =
     catchRiftError(underlying.setState(name, state))
+
+  /** Write scenario `name`'s state within a single `flowId`, leaving other flows untouched. */
+  def setState(name: String, state: String, flowId: FlowId): Either[RiftError, Unit] =
+    catchRiftError(underlying.setState(name, state, FlowId.value(flowId)))
   def reset(): Either[RiftError, Unit] = catchRiftError(underlying.reset())
 
 /** An isolated `_rift` flow-state space (mirrors `rift.bridge.SpaceHandle`).
   *
-  * No space-scoped cursor tail here either, for the same reason the imposter has none: pure has no
-  * stream or effect system to drive polling with, so `recorded()` is a one-shot snapshot. The
-  * zio/cats/fs2 surfaces carry the paging form.
+  * As on the imposter: no request stream, but the one-shot `recordedPage`/`recordedSince` reads,
+  * scoped to this space's flow.
   */
 final class SpaceHandle private[pure] (underlying: rift.bridge.SpaceHandle):
   def flowId: FlowId = underlying.flowId
@@ -151,10 +172,31 @@ final class SpaceHandle private[pure] (underlying: rift.bridge.SpaceHandle):
   def addStub(stub: StubBuilder[StubPhase.Complete]): Either[RiftError, StubRef] =
     catchRiftError(new StubRef(underlying.addStub(stub.build)))
 
+  /** Add a fully-built model `Stub` to this space as-is — for stubs the phantom-typed builder can't
+    * carry, notably a scenario stub with its `ScenarioRef` triplet. The stub is registered under
+    * this space's flow, so a correlated imposter advances that scenario per-flow natively.
+    */
+  def addStub(stub: Stub): Either[RiftError, StubRef] =
+    catchRiftError(new StubRef(underlying.addStub(stub)))
+
   def stubs: Either[RiftError, Vector[Stub]] = catchRiftError(underlying.stubs)
 
   def recorded(): Either[RiftError, Vector[RecordedRequest]] =
     catchRiftError(underlying.recorded())
+
+  /** This space's recorded requests that `matching` selects. */
+  def recorded(matching: RequestMatch): Either[RiftError, Vector[RecordedRequest]] =
+    catchRiftError(underlying.recorded(matching))
+
+  /** One page of this space's journal. `TailFilter.Flow` is a `Left(RiftError.InvalidDefinition)`:
+    * the space already scopes by flow.
+    */
+  def recordedPage(filters: TailFilter*): Either[RiftError, RecordedPage] =
+    catchRiftError(underlying.recordedPage(filters*))
+
+  /** The strictly-newer page of this space's journal since `cursor`. */
+  def recordedSince(cursor: Long, filters: TailFilter*): Either[RiftError, RecordedPage] =
+    catchRiftError(underlying.recordedSince(cursor, filters*))
 
   def verify(matching: RequestMatch, times: Times = Times.atLeastOnce): Either[RiftError, Unit] =
     catchRiftError(underlying.verify(matching, times))

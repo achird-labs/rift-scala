@@ -33,6 +33,7 @@ private[testkit] final class FakeImposterHandle(
 
   def port: Port = unreachable
   def uri: URI = unreachable
+  def name: IO[Option[String]] = IO.raiseError(new NotImplementedError)
   def definition: IO[ImposterDefinition] = IO.raiseError(new NotImplementedError)
   def addStub(stub: StubBuilder[StubPhase.Complete]): IO[StubRef[IO]] =
     IO.raiseError(new NotImplementedError)
