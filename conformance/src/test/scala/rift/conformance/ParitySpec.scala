@@ -248,6 +248,7 @@ object Inventory:
     Op("Intercept", "caMaterial", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
     Op("Intercept", "address", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
     Op("Intercept", "proxyUri", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
+    Op("Intercept", "engineAddress", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),
 
     // ── Recording — `ImposterHandle.startRecording` + `RecordingHandle` members. ────────────────
     Op("Recording", "startRecording", zio = Yes, cats = Yes, fs2 = ViaCats, pure = Yes),

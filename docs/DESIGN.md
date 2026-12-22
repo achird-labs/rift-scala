@@ -691,7 +691,7 @@ Config case classes are Scala-idiomatic mirrors of rift-java's builder-style opt
 `ConnectConfig` maps onto `ConnectOptions.builder()…`, `EmbeddedConfig` onto `EmbeddedOptions`,
 and `SpawnConfig` onto `SpawnOptions` (`ContainerConfig` configures the optional testcontainers
 `RiftContainer`) — with the same defaults (`ConnectConfig(adminUri, apiKey, requestTimeout =
-30.seconds, versionCheck = VersionCheck.Fail, hostResolver)`, `EmbeddedConfig(libraryPath,
+30.seconds, versionCheck = VersionCheck.Fail, hostResolver, interceptAddress)`, `EmbeddedConfig(libraryPath,
 adminHost = "127.0.0.1", adminPort = 0, serveAdminEagerly = false, apiKey, versionCheck,
 upstreamTrust)`,
 `SpawnConfig(binaryPath, version, host, adminPort, allowInjection, localOnly, logLevel, env,
@@ -710,7 +710,12 @@ is told the imposter's `Protocol`, so an `https` imposter can be reported as `ht
 `HostResolver.ByPort(port => uri)` keeps the verbatim-URI contract for a hop that owns the scheme,
 such as the `/__rift/<port>` gateway. Left unset, rift-java's default is the admin host with the
 imposter's port and the imposter's protocol as the scheme. This replaced the 0.2.x
-`Option[Int => URI]`, a source and binary break of `ConnectConfig`. The facade's
+`Option[Int => URI]`, a source and binary break of `ConnectConfig`. Its sibling
+`ConnectConfig.interceptAddress: Option[Int => InetSocketAddress]` (#213) does the same for an
+intercept listener: given the engine-side port, it says where this client dials when the engine's
+ports are remapped (`docker run -p`, `kubectl port-forward`, a tunnel). It is asked before the
+listener starts, so throwing refuses the start; an explicitly addressed attach never consults it.
+The handle's `engineAddress: Option[URI]` reads back the engine-side bind it remapped. The facade's
 `SpawnOptions.version()` defaults to the **live** `RiftVersion.engineVersion()` (not a static
 literal), so a `SpawnConfig` that leaves `version` unset spawns the engine pinned by this build.
 `upstreamTrust` (`UpstreamTrust.CaFile | CaPem | SkipVerify`, #176) is how the engine trusts an
@@ -908,6 +913,7 @@ trait FlowStateHandle:
 
 trait InterceptHandle:
   def proxyUri: URI
+  def engineAddress: Option[URI]                    // engine-reported bind, for diagnostics; None when attached
   def rule(host: String): InterceptRuleBuilder      // .when(match).serve(resp) | .forward(port) | .redirectTo(imposter)
                                                     // forward(port: Port): port-only wire, 127.0.0.1:{port}, any engine.
                                                     // forward(ForwardTarget.from(host, port, https)): {host, port[, scheme]},

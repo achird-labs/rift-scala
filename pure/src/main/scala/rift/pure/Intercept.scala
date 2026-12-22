@@ -26,6 +26,11 @@ final class Intercept private[pure] (connector: rift.bridge.InterceptConnector)
 
   def proxyUri: URI = connector.proxyUri
 
+  /** The engine-reported bind address, for diagnostics; see `rift.bridge.InterceptConnector`. Fixed
+    * when the listener starts. `None` for an attached listener.
+    */
+  def engineAddress: Option[URI] = connector.engineAddress
+
   def address: Either[RiftError, InetSocketAddress] = catchRiftError(connector.address)
 
   /** A `ProxySelector` routing a whole JVM's HTTP through this proxy (`ProxySelector.setDefault`,

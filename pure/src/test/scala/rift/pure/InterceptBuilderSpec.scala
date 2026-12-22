@@ -74,6 +74,13 @@ class InterceptBuilderSpec extends FunSuite:
     assertEquals(fake.lastForward, Some("""{"port":4600,"host":"mock-svc"}"""))
     assertEquals(fake.lastPredicateCount, first.predicates.size)
 
+  test("engineAddress reports the facade's engine-side bind, or None (#213)"):
+    val fake = new InterceptGate.BuilderRecordingIntercept
+    assertEquals(newIntercept(fake).engineAddress, None)
+    val bound = java.net.URI.create("http://0.0.0.0:8080")
+    fake.engineAnswer = java.util.Optional.of(bound)
+    assertEquals(newIntercept(fake).engineAddress, Some(bound))
+
   test("replaceRules(rules) and removeRule hand the facade the rules"):
     val fake = new InterceptGate.BuilderRecordingIntercept
     val ic = newIntercept(fake)

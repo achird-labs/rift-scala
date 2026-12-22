@@ -23,6 +23,11 @@ import rift.bridge.{CaMaterial, ForwardTarget, InterceptConnector, InterceptRule
   */
 trait InterceptHandle:
   def proxyUri: URI
+
+  /** The engine-reported bind address, for diagnostics; see `rift.bridge.InterceptConnector`. Fixed
+    * when the listener starts. `None` for an attached listener.
+    */
+  def engineAddress: Option[URI]
   def address: IO[RiftError, InetSocketAddress]
 
   /** A `ProxySelector` routing a whole JVM's HTTP through this proxy (`ProxySelector.setDefault`,
@@ -150,6 +155,7 @@ trait StagedRule:
 private[zio] final case class InterceptHandleLive(connector: InterceptConnector)
     extends InterceptHandle:
   def proxyUri: URI = connector.proxyUri
+  def engineAddress: Option[URI] = connector.engineAddress
   def address: IO[RiftError, InetSocketAddress] = blockingIO(connector.address)
   def proxySelector: IO[RiftError, ProxySelector] = blockingIO(connector.proxySelector)
   def rule(host: String): InterceptRuleBuilder = InterceptRuleBuilderLive(connector, Some(host))

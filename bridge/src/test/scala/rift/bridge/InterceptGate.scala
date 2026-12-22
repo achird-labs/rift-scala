@@ -93,6 +93,10 @@ object InterceptGate:
     )
     def address(): java.net.InetSocketAddress = nope
     def uri(): java.net.URI = nope
+
+    /** What `engineAddress()` reports; the facade's own default is empty. */
+    var engineAnswer: java.util.Optional[java.net.URI] = java.util.Optional.empty()
+    override def engineAddress(): java.util.Optional[java.net.URI] = engineAnswer
     def proxySelector(): java.net.ProxySelector = nope
     def serve(host: String, response: JIsSpec): JInterceptRule = nope
     def forward(host: String, hostPort: String): JInterceptRule = nope

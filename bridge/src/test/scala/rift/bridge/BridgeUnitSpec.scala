@@ -92,6 +92,8 @@ class ConfigDefaultsSpec extends FunSuite:
     val o = c.toOptions
     assertEquals(o.requestTimeout(), java.time.Duration.ofSeconds(30))
     assertEquals(o.adminUri(), uri)
+    assertEquals(c.interceptAddress, None)
+    assertEquals(o.interceptAddress().isPresent, false)
 
   test("EmbeddedConfig defaults mirror EmbeddedOptions"):
     val c = EmbeddedConfig()
