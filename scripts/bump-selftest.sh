@@ -96,7 +96,8 @@ run_bump() { # <sandbox> <args...> — stdout+stderr to $OUT, exit status return
   local dir="$1"
   shift
   OUT="${dir}/.bump-output"
-  ( cd "${dir}" && PATH="${dir}/.stub:${PATH}" "${BUMP}" "$@" ) > "${OUT}" 2>&1
+  # The corpus refresh downloads a release archive; this test covers the literal rewrites only.
+  ( cd "${dir}" && RIFT_BUMP_SKIP_CORPUS=1 PATH="${dir}/.stub:${PATH}" "${BUMP}" "$@" ) > "${OUT}" 2>&1
 }
 
 echo "bump.sh selftest"

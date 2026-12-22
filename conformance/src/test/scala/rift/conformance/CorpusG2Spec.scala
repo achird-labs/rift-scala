@@ -587,6 +587,48 @@ object CorpusG2Spec extends ZIOSpecDefault:
     "17-faults-and-binary" -> build17
   )
 
+  /** Stubs, by name, that an otherwise-expressible fixture carries and the typed DSL cannot write,
+    * each with the reason. They are dropped from the fixture before the comparison, so the rest of
+    * the fixture still gates; "every excluded stub exists" fails if an entry goes stale.
+    */
+  private val dslUnexpressibleStubs: Map[String, (Set[String], String)] = Map(
+    "02-predicates" -> (
+      Set(
+        "keyCaseSensitive=true — stub key X-Tenant matches the Title-Cased header",
+        "keyCaseSensitive=true — stub key x-tenant never matches (listener stores X-Tenant)",
+        "caseSensitive=true + keyCaseSensitive=false — key relaxed, value strict"
+      ),
+      "one `equals` over path and headers: the typed DSL writes one field per predicate (only " +
+        "`on(method, path)` merges two), so it authors the same match as two predicates"
+    )
+  )
+
+  private def dropStubs(id: String, json: Json): Json =
+    val names = dslUnexpressibleStubs.get(id).fold(Set.empty[String])(_._1)
+    json match
+      case Json.Obj(fields) if names.nonEmpty =>
+        Json.Obj(fields.map {
+          case ("stubs", Json.Arr(stubs)) =>
+            "stubs" -> Json.Arr(
+              stubs.filterNot(stub =>
+                stubNames(Json.obj("stubs" -> Json.Arr(Vector(stub)))).exists(names)
+              )
+            )
+          case other => other
+        })
+      case other => other
+
+  private def stubNames(json: Json): Vector[String] = json match
+    case Json.Obj(fields) =>
+      fields
+        .collect { case ("stubs", Json.Arr(stubs)) => stubs }
+        .flatten
+        .collect { case Json.Obj(sf) =>
+          sf.collect { case ("name", Json.Str(n)) => n }
+        }
+        .flatten
+    case _ => Vector.empty
+
   private val notDslExpressible: Map[String, String] = Map(
     "05-scripting-engines" -> "requires injection — rhai/javascript scripting engines are an escape-hatch feature.",
     "06-stateful-retry" -> "requires injection — flow-state-driven scripted retries beyond the typed DSL surface.",
@@ -609,12 +651,29 @@ object CorpusG2Spec extends ZIOSpecDefault:
         test(s"$id is expressible via rift.dsl modulo _verify") {
           assertTrue(
             built.toJson.semanticEquals(
-              arrayBareEntries(stripInertBackend(stripVerify(Corpus.imposterJson(fixtureById(id)))))
+              dropStubs(
+                id,
+                arrayBareEntries(
+                  stripInertBackend(stripVerify(Corpus.imposterJson(fixtureById(id))))
+                )
+              )
             )
           )
         }
       }*
     ),
+    test("every excluded stub exists in its fixture, and its fixture is otherwise expressible") {
+      val missing = dslUnexpressibleStubs.toVector.flatMap { case (id, (names, _)) =>
+        val present = stubNames(Corpus.imposterJson(fixtureById(id))).toSet
+        names.filterNot(present).map(n => s"$id: $n")
+      }
+      assertTrue(
+        missing.isEmpty,
+        dslUnexpressibleStubs.keySet.subsetOf(
+          dslExpressible.keySet ++ dslExpressibleModuloVerify.keySet
+        )
+      )
+    },
     test("stripInertBackend drops only _rift.flowState.backend == \"inmemory\"") {
       def strip(s: String): String =
         stripInertBackend(

@@ -5,13 +5,8 @@ corpus: **`sdk-conformance-v0.26.0.tar.gz`** (GitHub release asset for engine `v
 `corpus/imposters/`. The corpus is the engine-canonical single source of truth for DSL↔engine
 parity (RFC-003 §9.2); `CorpusRoundTripSpec` round-trips each through the model.
 
-Version-locked to the engine pinned by this build (`RiftVersions.engine`, via `rift-java`). When the
-engine pin bumps, refresh these from the matching `sdk-conformance-v<version>` release —
-`scripts/bump.sh` re-stamps the version named here, but it cannot know whether the *fixtures*
-changed, so diff them against the new release rather than trusting the stamp.
-
-The fixtures have been byte-identical from v0.14.0 through v0.16.0 (only the corpus
-`manifest.json`'s `engineVersion` moved), so those bumps were re-stamps with no content change.
-
-The ZIO-surface conformance module (#6) fetches this same corpus at build time and replays it over
-both transports; this vendored copy is the model-layer round-trip gate (#54).
+Version-locked to the engine pinned by this build (`RiftVersions.engine`, via `rift-java`).
+`scripts/refresh-corpus.sh`, which `scripts/bump.sh` runs on every rift-java bump, refreshes these
+from the matching `sdk-conformance-v<version>` release together with the conformance module's copy
+(`conformance/src/test/resources/corpus/`, procedure in its `PROVENANCE.md`). `CorpusVersionSpec`
+fails if the two copies differ or the corpus names another engine.

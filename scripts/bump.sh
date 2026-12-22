@@ -153,4 +153,13 @@ for doc in "${README}" "${DOCS_INDEX}"; do
   fi
 done
 
+# The corpus is the engine's, so it moves with the pin (#215): the reusable dep-bump workflow commits
+# with `git commit -a`, which leaves new files out, hence the explicit `git add` (deletions are
+# picked up either way). CorpusVersionSpec fails the bump PR if this step is skipped.
+# RIFT_BUMP_SKIP_CORPUS=1 is for bump-selftest.sh only, which runs offline in a sandbox.
+if [ "${RIFT_BUMP_SKIP_CORPUS:-}" != "1" ]; then
+  bash "$(dirname "${BASH_SOURCE[0]}")/refresh-corpus.sh" "${ENGINE}"
+  git add -A conformance/src/test/resources/corpus model/src/test/resources/corpus
+fi
+
 echo "Bumped rift-java ${CURRENT} -> ${NEW} (engine ${ENGINE})"
