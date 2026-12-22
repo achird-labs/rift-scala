@@ -43,8 +43,8 @@ if [ -n "${RIFT_CORPUS_ARCHIVE:-}" ]; then
   cp "${RIFT_CORPUS_ARCHIVE}" "${WORK}/${ASSET}"
   cp "${RIFT_CORPUS_ARCHIVE}.sha256" "${WORK}/${ASSET}.sha256"
 else
-  if ! curl -fsSL -o "${WORK}/${ASSET}" "${URL}" \
-     || ! curl -fsSL -o "${WORK}/${ASSET}.sha256" "${URL}.sha256"; then
+  if ! curl -fsSL --retry 3 --retry-all-errors -o "${WORK}/${ASSET}" "${URL}" \
+     || ! curl -fsSL --retry 3 --retry-all-errors -o "${WORK}/${ASSET}.sha256" "${URL}.sha256"; then
     echo "Could not download ${URL} (or its .sha256)." >&2
     echo "Does engine v${VERSION} publish an sdk-conformance asset?" >&2
     exit 1
