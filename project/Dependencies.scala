@@ -7,8 +7,8 @@ import sbt.*
   */
 object Dependencies {
 
-  /** Pins the engine (0.25.0) and the conformance corpus transitively. */
-  val riftJava = "0.3.9"
+  /** Pins the engine (0.26.0) and the conformance corpus transitively. */
+  val riftJava = "0.3.10"
 
   /** `bridge` compile scope (D2): the JDK-17+ facade
     * (`Rift`/`Imposter`/`RiftException`/`JsonValue`/ `RiftVersion`) is all the bridge links against
