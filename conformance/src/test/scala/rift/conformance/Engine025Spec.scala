@@ -50,7 +50,7 @@ object Engine025Spec extends ZIOSpecDefault:
     decision match
       case G3Require.Decision.Run =>
         (suite(s"$name lane")(
-          (allowCorsCases ++ behaviorsArrayCases ++ repeatCases ++ dslGapCases)*
+          (allowCorsCases ++ behaviorsArrayCases ++ repeatCases ++ dslGapCases ++ unstatedCases)*
         ) @@ TestAspect.sequential)
           .provideSomeLayerShared[Scope](layer.orDie)
       case G3Require.Decision.Skip =>
@@ -215,6 +215,69 @@ object Engine025Spec extends ZIOSpecDefault:
           recorded.contains("\"k\":\"v\""),
           !recorded.contains("\"ts\""),
           !recorded.contains("\"n\"")
+        )
+      }
+    )
+
+  /** #218 — rift#1369 (engine 0.22.0+): `defaultResponse` completes what an `is` leaves unwritten.
+    */
+  private def unstatedCases =
+    import rift.dsl.{get as onGet, imposter, ok, response, status}
+    Vector(
+      test("#218 an unstated response takes the defaultResponse's status and headers") {
+        for
+          imp <- created(
+            imposter("218-merge")
+              .defaultResponse(status(503).header("X-D", "1"))
+              .stub(onGet("/unstated").reply(response.text("from stub")))
+              .stub(onGet("/stated").reply(ok.text("stated")))
+          )
+          unstated <- get(imp, "/unstated")
+          stated <- get(imp, "/stated")
+        yield assertTrue(
+          unstated.statusCode == 503,
+          unstated.body == "from stub",
+          unstated.headers().firstValue("X-D").toScala.contains("1"),
+          stated.statusCode == 200,
+          stated.body == "stated"
+        )
+      },
+      test("#218 a read and re-post keeps the absent status absent, so the default still applies") {
+        for
+          first <- created(
+            imposter("218-read")
+              .defaultResponse(status(503).header("X-D", "1"))
+              .stub(onGet("/a").reply(response.text("a")))
+          )
+          printed <- first.definition
+          is = printed.stubs.headOption
+            .flatMap(_.responses.headOption)
+            .map(_.toJson)
+            .flatMap(_.get("is"))
+          again <- createdFromJson(printed.copy(port = None).toJson.render)
+          replayed <- get(again, "/a")
+        yield assertTrue(
+          is.exists(_.get("statusCode").isEmpty),
+          is.exists(_.get("headers").isEmpty),
+          replayed.statusCode == 503,
+          replayed.headers().firstValue("X-D").toScala.contains("1"),
+          replayed.body == "a"
+        )
+      },
+      test("#218 a written empty headers object keeps the default's headers out after a re-post") {
+        val raw =
+          """{"protocol":"http","defaultResponse":{"statusCode":202,"headers":{"X-D":"1"}},""" +
+            """"stubs":[{"responses":[{"is":{"headers":{},"body":"b"}}]}]}"""
+        for
+          first <- createdFromJson(raw)
+          printed <- first.definition
+          again <- createdFromJson(printed.copy(port = None).toJson.render)
+          direct <- get(first, "/x")
+          replayed <- get(again, "/x")
+        yield assertTrue(
+          direct.headers().firstValue("X-D").isEmpty,
+          replayed.headers().firstValue("X-D").isEmpty,
+          replayed.statusCode == 202
         )
       }
     )

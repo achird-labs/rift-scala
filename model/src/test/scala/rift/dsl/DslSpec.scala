@@ -411,7 +411,7 @@ class DslSpec extends munit.FunSuite:
     val decoded = Behaviors
       .fromJson(Json.parse("""[{"shellTransform":"a"}]""").fold(e => fail(e.toString), identity))
       .fold(e => fail(e.toString), identity)
-    val written = new IsResponseBuilder(200, behaviorsValue = decoded)
+    val written = new IsResponseBuilder(Some(200), behaviorsValue = decoded)
       .shellTransform("b", "c")
       .build
       .toJson
