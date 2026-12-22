@@ -356,13 +356,10 @@ object FacadeCoverage:
     Coverage.Excluded("ConnectOptions#adminUri()", optionsReadback),
     Coverage.Excluded("ConnectOptions#apiKey()", optionsReadback),
     Coverage.Excluded("ConnectOptions#interceptAddress()", optionsReadback),
-    Coverage
-      .Excluded(
-        "ConnectOptions.Builder#interceptAddress(IntFunction)",
-        "a remapped-port hook for connecting to an engine behind NAT; the container transport gets " +
-          "it from RiftContainer.client(), which installs its own Docker mapping, and ConnectConfig " +
-          "targets an engine whose intercept is reached at the address it reports"
-      ),
+    Coverage.Wrapped(
+      "ConnectOptions.Builder#interceptAddress(IntFunction)",
+      "rift.bridge.ConnectConfig#toOptions"
+    ),
     Coverage.Wrapped(
       "RiftContainer#withExposedInterceptPort(int)",
       "rift.bridge.RiftConnector#configuredContainer"
@@ -483,12 +480,7 @@ object FacadeCoverage:
     Coverage.Wrapped("Intercept#close()", "rift.bridge.InterceptConnector#close"),
     Coverage.Wrapped("Intercept#proxySelector()", "rift.bridge.InterceptConnector#proxySelector"),
     Coverage.Wrapped("Intercept#rules()", "rift.bridge.InterceptConnector#rules"),
-    Coverage.Excluded(
-      "Intercept#engineAddress()",
-      "a diagnostic: the engine-side bind address, which can differ from where this client " +
-        "dials; InterceptConnector exposes the dialled address (address/proxyUri/proxySelector), " +
-        "which is what a SUT is configured with"
-    ),
+    Coverage.Wrapped("Intercept#engineAddress()", "rift.bridge.InterceptConnector#engineAddress"),
     Coverage
       .Wrapped("Intercept#replaceRules(Consumer)", "rift.bridge.InterceptConnector#replaceRules"),
     Coverage.Wrapped("Intercept#replaceRules(List)", "rift.bridge.InterceptConnector#replaceRules"),

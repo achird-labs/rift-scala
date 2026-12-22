@@ -1,6 +1,6 @@
 package rift.bridge
 
-import java.net.URI
+import java.net.{InetSocketAddress, URI}
 import java.nio.file.{Files, Path}
 
 import scala.concurrent.duration.*
@@ -101,13 +101,23 @@ object HostResolver:
     case "https" => Protocol.Https
     case other => throw IllegalStateException(s"imposter reported an unknown protocol: $other")
 
-/** Scala-idiomatic mirror of `ConnectOptions` — connecting to an already-running engine. */
+/** Scala-idiomatic mirror of `ConnectOptions` — connecting to an already-running engine.
+  *
+  * `interceptAddress` is where this client reaches an intercept listener the engine starts, given
+  * the engine-side port. Unset, the engine's reported bind address is used, with a wildcard bind
+  * replaced by the admin host; set it when the engine's ports are remapped (`docker run -p`,
+  * `kubectl port-forward`, an SSH tunnel). It is also asked about the requested port before the
+  * listener starts, so throwing for a port it cannot reach refuses the start with nothing started.
+  * It is not consulted for a listener attached at an explicit endpoint (`interceptAttach`).
+  * `ContainerConfig` needs none: the container transport installs its own Docker mapping.
+  */
 final case class ConnectConfig(
     adminUri: URI,
     apiKey: Option[String] = None,
     requestTimeout: FiniteDuration = 30.seconds,
     versionCheck: VersionCheck = VersionCheck.Fail,
-    hostResolver: Option[HostResolver] = None
+    hostResolver: Option[HostResolver] = None,
+    interceptAddress: Option[Int => InetSocketAddress] = None
 ):
   private[bridge] def toOptions: ConnectOptions =
     val builder = ConnectOptions.builder(adminUri)
@@ -115,6 +125,7 @@ final case class ConnectConfig(
     builder.requestTimeout(requestTimeout.toJava)
     builder.versionCheck(versionCheck.toJava)
     hostResolver.foreach(r => builder.hostResolver(r.toJava))
+    interceptAddress.foreach(f => builder.interceptAddress(port => f(port)))
     builder.build()
 
 /** Scala-idiomatic mirror of `EmbeddedOptions` — an in-process engine (requires the natives

@@ -89,6 +89,7 @@ extends/reuses the cats surface's types directly · `parked (#11)` no `kyo` buil
 | `caMaterial` | ✓ | ✓ | via cats | ✓ | parked (#11) |
 | `address` | ✓ | ✓ | via cats | ✓ | parked (#11) |
 | `proxyUri` | ✓ | ✓ | via cats | ✓ | parked (#11) |
+| `engineAddress` | ✓ | ✓ | via cats | ✓ | parked (#11) |
 
 ### Recording
 

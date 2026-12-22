@@ -39,6 +39,13 @@ final class InterceptConnector private[bridge] (underlying: JIntercept) extends 
 
   def address: InetSocketAddress = FacadeBoundary.run(underlying.address())
 
+  /** The address the engine reported binding the listener to, for diagnostics. On a connected
+    * engine with remapped ports (`ConnectConfig.interceptAddress`) it differs from `address`, which
+    * is where this client dials. `None` for an attached listener, whose engine-side address is
+    * never reported.
+    */
+  def engineAddress: Option[URI] = FacadeBoundary.run(underlying.engineAddress().toScala)
+
   /** A `ProxySelector` routing traffic through this proxy — the standard way to point a whole JVM
     * at it (`ProxySelector.setDefault`, or `HttpClient.Builder.proxy`) when the SUT's client is not
     * individually configurable.

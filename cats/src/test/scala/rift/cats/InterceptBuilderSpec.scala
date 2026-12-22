@@ -98,6 +98,16 @@ class InterceptBuilderSpec extends FunSuite:
       case Left(_: NullPointerException) => ()
       case other => fail(s"expected the null engine's NullPointerException, got $other")
 
+  test("engineAddress reports the facade's engine-side bind, or None (#213)"):
+    val fake = new InterceptGate.BuilderRecordingIntercept
+    assertEquals(new InterceptHandleLive[IO](InterceptGate.connector(fake)).engineAddress, None)
+    val bound = java.net.URI.create("http://0.0.0.0:8080")
+    fake.engineAnswer = java.util.Optional.of(bound)
+    assertEquals(
+      new InterceptHandleLive[IO](InterceptGate.connector(fake)).engineAddress,
+      Some(bound)
+    )
+
   test("serve replays every accumulated when onto the facade, in order"):
     val fake = new InterceptGate.BuilderRecordingIntercept
     val handle = new InterceptHandleLive[IO](InterceptGate.connector(fake))

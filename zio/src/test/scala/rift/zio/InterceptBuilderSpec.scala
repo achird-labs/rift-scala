@@ -58,6 +58,14 @@ object InterceptBuilderSpec extends ZIOSpecDefault:
         InterceptRuleBuilderLive(null, Some("api.example.com")).when(first).when(second)
       assertTrue(matchesOf(builder) == Vector(first, second))
     ,
+    test("engineAddress reports the facade's engine-side bind, or None (#213)"):
+      val fake = new InterceptGate.BuilderRecordingIntercept
+      val before = InterceptHandleLive(InterceptGate.connector(fake)).engineAddress
+      val bound = java.net.URI.create("http://0.0.0.0:8080")
+      fake.engineAnswer = java.util.Optional.of(bound)
+      val after = InterceptHandleLive(InterceptGate.connector(fake)).engineAddress
+      assertTrue(before.isEmpty, after == Some(bound))
+    ,
     test("a fresh builder starts with no matches"):
       assertTrue(matchesOf(InterceptRuleBuilderLive(null, Some("api.example.com"))).isEmpty)
     ,
