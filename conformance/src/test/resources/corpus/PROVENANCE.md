@@ -28,7 +28,9 @@ build when it is not. It also fails when the model module's round-trip copy
    names another engine;
 3. mirrors the archive's `corpus/` over this directory with deletions, copies its `README.md` and
    `manifest.json`, and mirrors `corpus/imposters/*.json` over the model module's copy. Fixtures
-   the release removed disappear. Both `PROVENANCE.md` files are kept.
+   the release removed disappear. Both `PROVENANCE.md` files are kept. The archive's
+   `schema/imposter.schema.json` (engine 0.22.0+) is copied to `schema/` here, where
+   `CorpusSchemaSpec` validates every document the DSL and the codec write against it (#217).
 
 `scripts/bump.sh` runs it on every rift-java bump, including the daily automated one, so the bump
 PR carries the corpus of the engine it pins and is reviewed and tested with it. After a refresh,

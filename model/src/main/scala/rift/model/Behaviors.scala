@@ -216,7 +216,8 @@ object Behaviors:
   /** The keys this model types. A `null` for one of them is refused (see [[Behaviors]]); a `null`
     * for any other key is an [[Behavior.Unknown]] value like any other, kept verbatim.
     */
-  private val knownKeys = Set("wait", "decorate", "copy", "lookup", "shellTransform", "repeat")
+  private[rift] val knownKeys =
+    Set("wait", "decorate", "copy", "lookup", "shellTransform", "repeat")
 
   /** One array element as steps. An element that sets several keys runs them in the engine's fixed
     * order, not the order written (rift-lint W018), so it is expanded into one step per key in that

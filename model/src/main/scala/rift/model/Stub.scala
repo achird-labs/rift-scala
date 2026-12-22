@@ -39,7 +39,7 @@ final case class Stub(
     buildObj(Stub.modeledKeys, known, extra)
 
 object Stub:
-  private val modeledKeys = Set(
+  private[rift] val modeledKeys = Set(
     "predicates",
     "rules",
     "responses",

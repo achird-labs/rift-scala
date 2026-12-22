@@ -64,6 +64,13 @@ object Dependencies {
     "io.github.etacassiopeia" %% "zio-bdd-mock" % zioBdd
   )
 
+  /** Draft 2020-12 validator for the engine's imposter JSON Schema (sdk-conformance `schema/`,
+    * #217). Test-only, in the unpublished conformance module, as in rift-java's conformance tests.
+    */
+  val jsonSchemaValidatorDeps: Seq[ModuleID] = Seq(
+    "com.networknt" % "json-schema-validator" % "1.5.6" % Test
+  )
+
   /** The published conformance scenario sets + `ConformanceHarness` (zio-bdd #332), Test-only — the
     * SPI's own compliance suite, run against `RiftScalaBackend` in `RiftScalaConformanceSpec`.
     */

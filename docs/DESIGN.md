@@ -1332,10 +1332,11 @@ anyone integrating rift-scala into another test framework.
 sbt module `conformance` (`publish / skip := true`), depends on `zio`, `cats`, `pure`,
 `zio-testkit`.
 
-- **Corpus acquisition:** sbt task `conformance / fetchCorpus` downloads
-  `sdk-conformance-<engine>.tar.gz` for `RiftVersions.engine` from the rift release, caches
-  under `~/.cache/rift-scala/`, unpacks to `conformance/target/corpus`. CI-friendly and
-  version-locked by construction (contract rule 5).
+- **Corpus acquisition:** vendored, not fetched at build time. `scripts/refresh-corpus.sh
+  <engine>` downloads `sdk-conformance-v<engine>.tar.gz` from the rift release, verifies its
+  checksum and mirrors it into `conformance/src/test/resources/corpus/` (and the model module's
+  round-trip copy); `scripts/bump.sh` runs it on every rift-java bump (#215). `CorpusVersionSpec`
+  fails when `manifest.json`'s `engineVersion` is not `RiftVersions.engine` (contract rule 5).
 - **Gate 1 — codec round-trip (automatic):** for every fixture in `manifest.json`:
   `Json.parse → ImposterDefinition.fromJson → .toJson → semanticEquals(original)`.
 - **Gate 2 — DSL expressibility (hand-authored):** each fixture is re-authored through
@@ -1346,6 +1347,14 @@ sbt module `conformance` (`publish / skip := true`), depends on `zio`, `cats`, `
   `expect {status, bodyContains}`) with a plain JDK HTTP client, honoring `requires` skips.
   Runs through **both** the ZIO surface (M3 gate, issue #6) and the cats surface (M4 gate,
   issue #13), over **embedded and connect** transports.
+- **Gate 4 — schema (issue #217):** every document the DSL builds for Gate 2, a sample of the
+  DSL surfaces no fixture covers, and every fixture's `fromJson → toJson` are validated against
+  the engine's own imposter JSON Schema (draft 2020-12, `corpus/schema/imposter.schema.json`,
+  generated from its serde types; `networknt` validator, test-only). The schema is closed
+  (`additionalProperties: false` almost everywhere), so a key the engine would refuse fails here.
+  The model's hand-written key sets (`modeledKeys`, `knownKeys`, `Predicate.paramKeys`) are
+  checked against the schema's properties rather than derived from it, since the model has no
+  schema at run time.
 - **Live feature checks (issue #188):** `Engine018Spec` asserts what engine 0.18.0 *does* with
   the DSL's output for every feature adopted in #156–#178 (state ops, behaviors on proxy/fault
   responses, the behaviors array program, recorded outcomes, client-certificate auth,
