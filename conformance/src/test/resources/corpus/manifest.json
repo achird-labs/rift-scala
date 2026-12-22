@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "engineVersion": "v0.14.0",
+  "engineVersion": "v0.26.0",
   "fixtures": [
     {
       "file": "corpus/imposters/01-basic-rest.json",
