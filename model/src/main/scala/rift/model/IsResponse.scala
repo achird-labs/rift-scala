@@ -25,7 +25,7 @@ final case class IsResponse(
     buildObj(IsResponse.modeledKeys, known, extra)
 
 object IsResponse:
-  private val modeledKeys = Set("statusCode", "headers", "body")
+  private[rift] val modeledKeys = Set("statusCode", "headers", "body")
 
   /** A number decodes to the typed field, as before. Anything else that isn't a plausible malformed
     * number (i.e. not a number at all) is preserved verbatim on `rawStatusCode` rather than

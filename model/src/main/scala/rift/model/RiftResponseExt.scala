@@ -33,7 +33,7 @@ final case class RiftResponseExt(
   )
 
 object RiftResponseExt:
-  private val knownKeys = Set("fault", "script", "templated", "stateOps", "conditional")
+  private[rift] val knownKeys = Set("fault", "script", "templated", "stateOps", "conditional")
 
   def fromJson(json: Json): Either[JsonError.Decode, RiftResponseExt] =
     for

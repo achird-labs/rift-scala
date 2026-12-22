@@ -62,7 +62,7 @@ final case class ImposterDefinition(
     buildObj(ImposterDefinition.modeledKeys, fixed.flatten ++ tlsFields ++ clientAuth.fields, extra)
 
 object ImposterDefinition:
-  private val modeledKeys = Set(
+  private[rift] val modeledKeys = Set(
     "port",
     "host",
     "protocol",

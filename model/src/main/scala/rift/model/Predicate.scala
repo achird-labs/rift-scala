@@ -144,7 +144,8 @@ final case class Predicate(op: PredicateOp, params: PredicateParams = PredicateP
     Json.Obj(params.toJsonFields :+ (opKey -> opValue))
 
 object Predicate:
-  private val paramKeys = Set("jsonpath", "xpath", "caseSensitive", "keyCaseSensitive", "except")
+  private[rift] val paramKeys =
+    Set("jsonpath", "xpath", "caseSensitive", "keyCaseSensitive", "except")
 
   def fromJson(json: Json): Either[JsonError.Decode, Predicate] =
     for

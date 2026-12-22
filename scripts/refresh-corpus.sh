@@ -12,7 +12,8 @@
 # output is committed. CorpusVersionSpec fails if the two ever drift again.
 #
 # Two copies are refreshed from the one archive:
-#   - conformance/src/test/resources/corpus/   corpus/ + README.md + manifest.json (G1-G3 replay)
+#   - conformance/src/test/resources/corpus/   corpus/ + README.md + manifest.json (G1-G3 replay),
+#                                               plus schema/imposter.schema.json
 #   - model/src/test/resources/corpus/          corpus/imposters/*.json only (CorpusRoundTripSpec)
 #
 # Paths are relative to the current directory, which must be the repo root, as for scripts/bump.sh:
@@ -68,7 +69,9 @@ tar -xzf "${WORK}/${ASSET}" -C "${WORK}"
 # The archive's top directory has carried the version both with and without its `v`.
 SRC="${WORK}/sdk-conformance-v${VERSION}"
 [ -d "${SRC}" ] || SRC="${WORK}/sdk-conformance-${VERSION}"
-for required in "${SRC}/corpus/imposters" "${SRC}/README.md" "${SRC}/manifest.json"; do
+# schema/ ships from engine 0.22.0 (#217); the pin is past that, so its absence is a broken archive.
+for required in "${SRC}/corpus/imposters" "${SRC}/README.md" "${SRC}/manifest.json" \
+  "${SRC}/schema/imposter.schema.json"; do
   if [ ! -e "${required}" ]; then
     echo "${ASSET} has no ${required#"${WORK}/"}; refusing a partial refresh." >&2
     exit 1
@@ -87,6 +90,9 @@ rsync -a --delete "${SRC}/corpus/" "${CONFORMANCE}/"
 cp "${SRC}/README.md" "${CONFORMANCE}/README.md"
 cp "${SRC}/manifest.json" "${CONFORMANCE}/manifest.json"
 cp "${WORK}/conformance-PROVENANCE.md" "${CONFORMANCE}/PROVENANCE.md"
+# The engine's imposter JSON Schema (#217), kept under corpus/schema/ so the mirror above owns it.
+mkdir -p "${CONFORMANCE}/schema"
+cp "${SRC}/schema/imposter.schema.json" "${CONFORMANCE}/schema/imposter.schema.json"
 
 rsync -a --delete --include='*.json' --exclude='*' "${SRC}/corpus/imposters/" "${MODEL}/"
 cp "${WORK}/model-PROVENANCE.md" "${MODEL}/PROVENANCE.md"

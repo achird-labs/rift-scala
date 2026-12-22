@@ -30,7 +30,7 @@ final case class FlowStateConfig(
     )
 
 object FlowStateConfig:
-  private val knownKeys: Set[String] = Set("ttlSeconds", "flowIdSource")
+  private[rift] val knownKeys: Set[String] = Set("ttlSeconds", "flowIdSource")
 
   def fromJson(json: Json): Either[JsonError.Decode, FlowStateConfig] =
     for
@@ -182,7 +182,7 @@ final case class RiftConfig(
   )
 
 object RiftConfig:
-  private val knownKeys = Set("flowState", "scriptEngine", "scripts", "metrics", "proxy")
+  private[rift] val knownKeys = Set("flowState", "scriptEngine", "scripts", "metrics", "proxy")
 
   def fromJson(json: Json): Either[JsonError.Decode, RiftConfig] =
     for

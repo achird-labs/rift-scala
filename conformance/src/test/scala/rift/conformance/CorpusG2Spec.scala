@@ -569,13 +569,13 @@ object CorpusG2Spec extends ZIOSpecDefault:
       )
       .build
 
-  private val dslExpressible: Map[String, ImposterDefinition] = Map(
+  private[conformance] val dslExpressible: Map[String, ImposterDefinition] = Map(
     "01-basic-rest" -> build01,
     "15-predicate-modifiers" -> build15,
     "04-fault-injection" -> build04
   )
 
-  private val dslExpressibleModuloVerify: Map[String, ImposterDefinition] = Map(
+  private[conformance] val dslExpressibleModuloVerify: Map[String, ImposterDefinition] = Map(
     "10-correlated-isolation" -> build10,
     "11-headers-and-templates" -> build11,
     // Every stub in these two carries a `_verify` block, so they compare exact only once `_verify`

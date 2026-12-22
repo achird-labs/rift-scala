@@ -92,7 +92,7 @@ final case class ProxyResponse(
     buildObj(ProxyResponse.modeledKeys, known, extra)
 
 object ProxyResponse:
-  private val modeledKeys =
+  private[rift] val modeledKeys =
     Set(
       "to",
       "mode",
