@@ -63,6 +63,7 @@ class FilterThreadingSpec extends CatsEffectSuite:
 
     def port: Port = ???
     def uri: URI = ???
+    def name: IO[Option[String]] = unused
     def definition: IO[ImposterDefinition] = unused
     def addStub(stub: StubBuilder[StubPhase.Complete]): IO[StubRef[IO]] = unused
     def addStub(stub: StubBuilder[StubPhase.Complete], index: Int): IO[StubRef[IO]] = unused
@@ -108,8 +109,10 @@ class FilterThreadingSpec extends CatsEffectSuite:
 
     def flowId: FlowId = ???
     def addStub(stub: StubBuilder[StubPhase.Complete]): IO[StubRef[IO]] = unused
+    def addStub(stub: Stub): IO[StubRef[IO]] = unused
     def stubs: IO[Vector[Stub]] = unused
     def recorded: IO[Vector[RecordedRequest]] = unused
+    def recorded(matching: RequestMatch): IO[Vector[RecordedRequest]] = unused
     def verify(matching: RequestMatch, times: Times): IO[Unit] = unused
     def verifyResult(matching: RequestMatch, details: VerifyDetail*): IO[VerificationResult] =
       unused

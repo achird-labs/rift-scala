@@ -25,6 +25,7 @@ import rift.bridge.{
   InterceptGate,
   InterceptRule,
   RecordSpec,
+  RecordedPage,
   RuleKind,
   TailEvent,
   TailFilter
@@ -300,6 +301,7 @@ object InterceptBuilderSpec extends ZIOSpecDefault:
     private def die[A]: IO[RiftError, A] = ZIO.die(new NotImplementedError)
     def port: Port = nope
     def uri: URI = nope
+    def name: IO[RiftError, Option[String]] = die
     def definition: IO[RiftError, ImposterDefinition] = die
     def addStub(stub: StubBuilder[StubPhase.Complete]): IO[RiftError, StubRef] = die
     def addStub(stub: StubBuilder[StubPhase.Complete], index: Int): IO[RiftError, StubRef] = die
@@ -309,6 +311,8 @@ object InterceptBuilderSpec extends ZIOSpecDefault:
     def stub(id: StubId): IO[RiftError, StubRef] = die
     def recorded: IO[RiftError, Chunk[RecordedRequest]] = die
     def recorded(matching: RequestMatch): IO[RiftError, Chunk[RecordedRequest]] = die
+    def recordedPage(filters: TailFilter*): IO[RiftError, RecordedPage] = die
+    def recordedSince(cursor: Long, filters: TailFilter*): IO[RiftError, RecordedPage] = die
     def clearRecorded: IO[RiftError, Unit] = die
     def clearRecorded(filters: Chunk[TailFilter]): IO[RiftError, Unit] = die
     def clearProxyResponses: IO[RiftError, Unit] = die

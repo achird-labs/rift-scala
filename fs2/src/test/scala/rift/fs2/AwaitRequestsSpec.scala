@@ -58,6 +58,7 @@ class AwaitRequestsSpec extends CatsEffectSuite:
       new ImposterHandle[IO]:
         def port: Port = ???
         def uri: URI = ???
+        def name: IO[Option[String]] = unimplemented
         def definition: IO[ImposterDefinition] = unimplemented
         def addStub(stub: StubBuilder[StubPhase.Complete]): IO[StubRef[IO]] = unimplemented
         def addStub(stub: StubBuilder[StubPhase.Complete], index: Int): IO[StubRef[IO]] =

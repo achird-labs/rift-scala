@@ -29,6 +29,10 @@ import rift.bridge.{ImposterDefinition, RecordSpec, RecordingConnector}
 trait ImposterHandle[F[_]]:
   def port: Port
   def uri: URI
+
+  /** The imposter's name, read from its current definition — effectful, unlike the cached `port`.
+    */
+  def name: F[Option[String]]
   def definition: F[ImposterDefinition]
   def addStub(stub: StubBuilder[StubPhase.Complete]): F[StubRef[F]]
 
@@ -101,6 +105,8 @@ private[cats] final class ImposterHandleLive[F[_]: Async](
 ) extends ImposterHandle[F]:
   def port: Port = connector.port
   def uri: URI = connector.uri
+
+  def name: F[Option[String]] = blockingF(connector.name)
 
   def definition: F[ImposterDefinition] = blockingF(connector.definition)
 
@@ -185,16 +191,23 @@ final class StubRef[F[_]: Async] private[cats] (underlying: rift.bridge.StubHand
 
 /** An imposter's named-scenario state machine (mirrors `rift.bridge.ScenariosHandle`).
   *
-  * `setState`/`reset` are NOT flow-scoped: the underlying facade (`io.github.achirdlabs.rift.
-  * Scenarios`) only exposes a flow-scoped `list`, not flow-scoped `setState`/`reset` — adding a
-  * `flowId` parameter here would silently no-op it rather than actually scope the call, so it is
-  * left off rather than faked (mirrors the ZIO handle's identical omission).
+  * The flowless `setState`/`reset` write every flow at once; the per-flow `setState(name, state,
+  * flowId)` writes a single flow's state on a correlated imposter. `reset` has no per-flow form, so
+  * a single flow returns to its initial state through a per-flow `setState` back to that value.
   */
 trait Scenarios[F[_]]:
   def list: F[Vector[ScenarioStatus]]
   def list(flowId: FlowId): F[Vector[ScenarioStatus]]
   def state(name: String): F[String]
+
+  /** Scenario `name`'s state within one flow of a correlated imposter, derived from `list(flowId)`;
+    * a scenario the flow does not hold raises `RiftError.InvalidDefinition`.
+    */
+  def state(name: String, flowId: FlowId): F[String]
   def setState(name: String, state: String): F[Unit]
+
+  /** Write scenario `name`'s state within a single `flowId`, leaving other flows untouched. */
+  def setState(name: String, state: String, flowId: FlowId): F[Unit]
   def reset: F[Unit]
 
 private[cats] final class ScenariosLive[F[_]: Async](underlying: rift.bridge.ScenariosHandle)
@@ -203,7 +216,11 @@ private[cats] final class ScenariosLive[F[_]: Async](underlying: rift.bridge.Sce
   def list(flowId: FlowId): F[Vector[ScenarioStatus]] =
     blockingF(underlying.list(FlowId.value(flowId)))
   def state(name: String): F[String] = blockingF(underlying.state(name))
+  def state(name: String, flowId: FlowId): F[String] =
+    blockingF(underlying.state(name, FlowId.value(flowId)))
   def setState(name: String, state: String): F[Unit] = blockingF(underlying.setState(name, state))
+  def setState(name: String, state: String, flowId: FlowId): F[Unit] =
+    blockingF(underlying.setState(name, state, FlowId.value(flowId)))
   def reset: F[Unit] = blockingF(underlying.reset())
 
 /** An isolated `_rift` flow-state space (mirrors `rift.bridge.SpaceHandle`).
@@ -215,8 +232,17 @@ private[cats] final class ScenariosLive[F[_]: Async](underlying: rift.bridge.Sce
 trait SpaceHandle[F[_]]:
   def flowId: FlowId
   def addStub(stub: StubBuilder[StubPhase.Complete]): F[StubRef[F]]
+
+  /** Add a fully-built model `Stub` to this space as-is — for stubs the phantom-typed builder can't
+    * carry, notably a scenario stub with its `ScenarioRef` triplet. The stub is registered under
+    * this space's flow, so a correlated imposter advances that scenario per-flow natively.
+    */
+  def addStub(stub: Stub): F[StubRef[F]]
   def stubs: F[Vector[Stub]]
   def recorded: F[Vector[RecordedRequest]]
+
+  /** This space's recorded requests that `matching` selects. */
+  def recorded(matching: RequestMatch): F[Vector[RecordedRequest]]
 
   /** Baseline read for this space's cursor tail — the imposter-level `recordedPage` scoped to one
     * flow, and what the fs2 module's space `requestStream` pages over.
@@ -245,9 +271,14 @@ private[cats] final class SpaceHandleLive[F[_]: Async](underlying: rift.bridge.S
   def addStub(stub: StubBuilder[StubPhase.Complete]): F[StubRef[F]] =
     blockingF(new StubRef[F](underlying.addStub(stub.build)))
 
+  def addStub(stub: Stub): F[StubRef[F]] = blockingF(new StubRef[F](underlying.addStub(stub)))
+
   def stubs: F[Vector[Stub]] = blockingF(underlying.stubs)
 
   def recorded: F[Vector[RecordedRequest]] = blockingF(underlying.recorded())
+
+  def recorded(matching: RequestMatch): F[Vector[RecordedRequest]] =
+    blockingF(underlying.recorded(matching))
 
   def recordedPage(filters: rift.bridge.TailFilter*): F[rift.bridge.RecordedPage] =
     blockingF(underlying.recordedPage(filters*))

@@ -33,6 +33,10 @@ import rift.bridge.{
 trait ImposterHandle:
   def port: Port
   def uri: URI
+
+  /** The imposter's name, read from its current definition — effectful, unlike the cached `port`.
+    */
+  def name: IO[RiftError, Option[String]]
   def definition: IO[RiftError, ImposterDefinition]
   def addStub(stub: StubBuilder[StubPhase.Complete]): IO[RiftError, StubRef]
 
@@ -47,6 +51,14 @@ trait ImposterHandle:
   def stub(id: StubId): IO[RiftError, StubRef]
   def recorded: IO[RiftError, Chunk[RecordedRequest]]
   def recorded(matching: RequestMatch): IO[RiftError, Chunk[RecordedRequest]]
+
+  /** One page of the recorded-request journal, `filters`-narrowed server-side; its `nextIndex` is
+    * the cursor for `recordedSince`. The `requests` stream pages with this pair.
+    */
+  def recordedPage(filters: TailFilter*): IO[RiftError, RecordedPage]
+
+  /** The strictly-newer page since `cursor`, a prior page's `nextIndex`. */
+  def recordedSince(cursor: Long, filters: TailFilter*): IO[RiftError, RecordedPage]
   def clearRecorded: IO[RiftError, Unit]
 
   /** Drop journal entries matching `filters` server-side, or the whole journal when `filters` is
@@ -119,6 +131,8 @@ private[zio] final case class ImposterHandleLive(connector: rift.bridge.Imposter
   def port: Port = connector.port
   def uri: URI = connector.uri
 
+  def name: IO[RiftError, Option[String]] = blockingIO(connector.name)
+
   def definition: IO[RiftError, ImposterDefinition] = blockingIO(connector.definition)
 
   def addStub(stub: StubBuilder[StubPhase.Complete]): IO[RiftError, StubRef] =
@@ -143,6 +157,12 @@ private[zio] final case class ImposterHandleLive(connector: rift.bridge.Imposter
 
   def recorded(matching: RequestMatch): IO[RiftError, Chunk[RecordedRequest]] =
     blockingIO(Chunk.fromIterable(connector.recorded(matching)))
+
+  def recordedPage(filters: TailFilter*): IO[RiftError, RecordedPage] =
+    blockingIO(connector.recordedPage(filters*))
+
+  def recordedSince(cursor: Long, filters: TailFilter*): IO[RiftError, RecordedPage] =
+    blockingIO(connector.recordedSince(cursor, filters*))
 
   def clearRecorded: IO[RiftError, Unit] = blockingIO(connector.clearRecorded())
   def clearRecorded(filters: Chunk[TailFilter]): IO[RiftError, Unit] =
@@ -188,8 +208,8 @@ private[zio] final case class ImposterHandleLive(connector: rift.bridge.Imposter
     RequestTail.events(fetchPage(filters), pollEvery)
 
   private def fetchPage(filters: Chunk[TailFilter]): Option[Long] => IO[RiftError, RecordedPage] = {
-    case None => blockingIO(connector.recordedPage(filters*))
-    case Some(cursor) => blockingIO(connector.recordedSince(cursor, filters*))
+    case None => recordedPage(filters*)
+    case Some(cursor) => recordedSince(cursor, filters*)
   }
 
   def scenarios: Scenarios = ScenariosLive(connector.scenarios)
@@ -234,7 +254,8 @@ trait Scenarios:
   def state(name: String): IO[RiftError, String]
 
   /** The current state of scenario `name` within a specific flow, for a correlated imposter whose
-    * scenario state is partitioned by `(flowId, scenarioName)`. Derived from `list(flowId)`.
+    * scenario state is partitioned by `(flowId, scenarioName)`. Derived from `list(flowId)`; a
+    * scenario the flow does not hold fails with `RiftError.InvalidDefinition`.
     */
   def state(name: String, flowId: FlowId): IO[RiftError, String]
   def setState(name: String, state: String): IO[RiftError, Unit]
@@ -252,13 +273,7 @@ private[zio] final case class ScenariosLive(underlying: rift.bridge.ScenariosHan
     blockingIO(Chunk.fromIterable(underlying.list(FlowId.value(flowId))))
   def state(name: String): IO[RiftError, String] = blockingIO(underlying.state(name))
   def state(name: String, flowId: FlowId): IO[RiftError, String] =
-    list(flowId).flatMap(_.find(_.name == name) match
-      case Some(status) => ZIO.succeed(status.state)
-      case None =>
-        ZIO.fail(
-          RiftError.InvalidDefinition(s"no scenario '$name' for flow ${FlowId.value(flowId)}", None)
-        )
-    )
+    blockingIO(underlying.state(name, FlowId.value(flowId)))
   def setState(name: String, state: String): IO[RiftError, Unit] =
     blockingIO(underlying.setState(name, state))
   def setState(name: String, state: String, flowId: FlowId): IO[RiftError, Unit] =
@@ -283,6 +298,17 @@ trait SpaceHandle:
   def addStub(stub: Stub): IO[RiftError, StubRef]
   def stubs: IO[RiftError, Chunk[Stub]]
   def recorded: IO[RiftError, Chunk[RecordedRequest]]
+
+  /** This space's recorded requests that `matching` selects. */
+  def recorded(matching: RequestMatch): IO[RiftError, Chunk[RecordedRequest]]
+
+  /** One page of this space's journal; see `ImposterHandle.recordedPage`. `TailFilter.Flow` is
+    * rejected with `RiftError.InvalidDefinition`, as on `requests`.
+    */
+  def recordedPage(filters: TailFilter*): IO[RiftError, RecordedPage]
+
+  /** The strictly-newer page of this space's journal since `cursor`. */
+  def recordedSince(cursor: Long, filters: TailFilter*): IO[RiftError, RecordedPage]
 
   /** This space's cursor request tail — the imposter-level `requests` scoped to one flow. Same
     * cursor semantics and the same `filters` narrowing (applied *within* the space).
@@ -330,6 +356,15 @@ private[zio] final case class SpaceHandleLive(underlying: rift.bridge.SpaceHandl
   def recorded: IO[RiftError, Chunk[RecordedRequest]] =
     blockingIO(Chunk.fromIterable(underlying.recorded()))
 
+  def recorded(matching: RequestMatch): IO[RiftError, Chunk[RecordedRequest]] =
+    blockingIO(Chunk.fromIterable(underlying.recorded(matching)))
+
+  def recordedPage(filters: TailFilter*): IO[RiftError, RecordedPage] =
+    blockingIO(underlying.recordedPage(filters*))
+
+  def recordedSince(cursor: Long, filters: TailFilter*): IO[RiftError, RecordedPage] =
+    blockingIO(underlying.recordedSince(cursor, filters*))
+
   def requests: ZStream[Any, RiftError, RecordedRequest] = requests(100.millis)
 
   def requests(pollEvery: Duration): ZStream[Any, RiftError, RecordedRequest] =
@@ -348,8 +383,8 @@ private[zio] final case class SpaceHandleLive(underlying: rift.bridge.SpaceHandl
     RequestTail.events(fetchPage(filters), pollEvery)
 
   private def fetchPage(filters: Chunk[TailFilter]): Option[Long] => IO[RiftError, RecordedPage] = {
-    case None => blockingIO(underlying.recordedPage(filters*))
-    case Some(cursor) => blockingIO(underlying.recordedSince(cursor, filters*))
+    case None => recordedPage(filters*)
+    case Some(cursor) => recordedSince(cursor, filters*)
   }
 
   def verify(matching: RequestMatch, times: Times = Times.atLeastOnce): IO[RiftError, Unit] =
