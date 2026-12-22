@@ -10,7 +10,7 @@ import zio.test.*
 
 import rift.RiftError
 import rift.json.Json
-import rift.model.{Behavior, ImposterDefinition, Port, Response}
+import rift.model.{Behavior, ImposterDefinition, Port, RequestField, Response}
 import rift.zio.{ImposterHandle, Rift}
 
 /** Live checks for engine behaviour rift-scala adopts at the 0.25.0 pin (rift-java 0.3.9). Same
@@ -26,6 +26,10 @@ import rift.zio.{ImposterHandle, Rift}
   *
   * #222: from rift#1738 the engine ignores a `_behaviors` object beside a response-level `repeat`,
   * so a block written with one must go out as the `behaviors` array for its steps to run.
+  *
+  * #214: the extraction, lookup and predicate-generator keys rift.dsl gained are read by the engine
+  * (rift#1326, rift#1327, both in 0.22.0): each case below gives a different answer if the engine
+  * dropped the key it exercises.
   */
 object Engine025Spec extends ZIOSpecDefault:
 
@@ -46,7 +50,7 @@ object Engine025Spec extends ZIOSpecDefault:
     decision match
       case G3Require.Decision.Run =>
         (suite(s"$name lane")(
-          (allowCorsCases ++ behaviorsArrayCases ++ repeatCases)*
+          (allowCorsCases ++ behaviorsArrayCases ++ repeatCases ++ dslGapCases)*
         ) @@ TestAspect.sequential)
           .provideSomeLayerShared[Scope](layer.orDie)
       case G3Require.Decision.Skip =>
@@ -92,6 +96,127 @@ object Engine025Spec extends ZIOSpecDefault:
           .build(),
         HttpResponse.BodyHandlers.ofString()
       )
+    )
+
+  private def send(
+      imp: ImposterHandle,
+      method: String,
+      path: String,
+      body: String
+  ): Task[HttpResponse[String]] =
+    ZIO.attemptBlocking(
+      client.send(
+        HttpRequest
+          .newBuilder(URI.create(s"http://127.0.0.1:${Port.value(imp.port)}$path"))
+          .method(method, HttpRequest.BodyPublishers.ofString(body))
+          .build(),
+        HttpResponse.BodyHandlers.ofString()
+      )
+    )
+
+  private def created(b: rift.dsl.ImposterBuilder): ZIO[Rift & Scope, RiftError, ImposterHandle] =
+    ZIO.serviceWithZIO[Rift](r => ZIO.acquireRelease(r.create(b))(_.delete.orDie))
+
+  private def dslGapCases =
+    import rift.dsl.{
+      GeneratorOperator,
+      PredicateGenerator,
+      body as bodyField,
+      copyFrom,
+      imposter,
+      ok,
+      onRequest,
+      path as pathField,
+      proxyTo,
+      regex,
+      xpathUsing
+    }
+    Vector(
+      test("#214 regex ignoreCase and xpath ns on a copy change what the engine extracts") {
+        for
+          imp <- created(
+            imposter("214-extract")
+              .stub(
+                onRequest
+                  .where(pathField.matches("^/items/"))
+                  .reply(
+                    ok.text("id=${id}")
+                      .copy(pathField, "${id}", regex("""/ITEMS/(\d+)""", ignoreCase = true))
+                  )
+              )
+              .stub(
+                onRequest
+                  .where(pathField.is("/xml"))
+                  .reply(
+                    ok.text("x=${x}")
+                      .copy(bodyField, "${x}", xpathUsing("//a:id", Map("a" -> "urn:a")))
+                  )
+              )
+          )
+          items <- get(imp, "/items/42")
+          xml <- send(imp, "POST", "/xml", """<r xmlns:a="urn:a"><a:id>7</a:id></r>""")
+        yield assertTrue(items.body == "id=42", xml.body == "x=7")
+      },
+      test("#214 lookup index and delimiter pick the row the engine looks up") {
+        for
+          csv <- ZIO.attemptBlocking {
+            val f = java.nio.file.Files.createTempFile("rift-214-", ".csv")
+            java.nio.file.Files.writeString(f, "id;name\n1;one\n2;two\n")
+            f.toFile.deleteOnExit()
+            f
+          }.orDie
+          imp <- created(
+            imposter("214-lookup").stub(
+              onRequest
+                .where(pathField.matches("^/p/"))
+                .reply(
+                  ok.text("name=${row}[name]")
+                    .lookup(
+                      copyFrom(pathField),
+                      csv.toString,
+                      "id",
+                      "${row}",
+                      extractWith = regex("""/p/(\d+)/(\d+)"""),
+                      index = Some(2),
+                      delimiter = Some(";")
+                    )
+                )
+            )
+          )
+          response <- get(imp, "/p/1/2")
+        yield assertTrue(response.body == "name=two")
+      },
+      test("#214 a structured generator records a jsonpath, operator and ignore-shaped predicate") {
+        for
+          upstream <- created(imposter("214-upstream").stub(onRequest.reply(ok.text("up"))))
+          recorder <- created(
+            imposter("214-recorder").stub(
+              onRequest.reply(
+                proxyTo(s"http://127.0.0.1:${Port.value(upstream.port)}").proxyOnce
+                  .generateBy(
+                    PredicateGenerator(RequestField.Body)
+                      .jsonPath("$.id")
+                      .predicateOperator(GeneratorOperator.Equals),
+                    PredicateGenerator(RequestField.Query).ignore(RequestField.Query, "ts")
+                  )
+              )
+            )
+          )
+          proxied <- send(recorder, "POST", "/r?k=v&ts=1", """{"id":"a1","n":5}""")
+          stubs <- recorder.stubs
+          recorded = stubs.headOption
+            .map(_.toJson.get("predicates").fold("")(_.render))
+            .getOrElse("")
+        yield assertTrue(
+          proxied.body == "up",
+          stubs.size == 2,
+          recorded.contains("\"jsonpath\":{\"selector\":\"$.id\"}"),
+          recorded.contains("\"equals\":{\"body\":\"a1\"}"),
+          recorded.contains("\"k\":\"v\""),
+          !recorded.contains("\"ts\""),
+          !recorded.contains("\"n\"")
+        )
+      }
     )
 
   private val copyPath =

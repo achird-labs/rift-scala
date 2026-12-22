@@ -1,5 +1,6 @@
 package rift.dsl
 
+import rift.json.Json
 import rift.model.*
 
 /** Proxy, TCP fault, raw inject, and rift-script response kinds — the non-`is` members of
@@ -8,7 +9,7 @@ import rift.model.*
 final class ProxyResponseBuilder private[dsl] (
     private val to: String,
     private val modeValue: ProxyMode = ProxyMode.ProxyAlways,
-    private val generatorsValue: Vector[RequestField] = Vector.empty,
+    private val generatorsValue: Vector[Json] = Vector.empty,
     private val addWaitValue: Boolean = false,
     private val injectHeadersValue: Vector[(String, String)] = Vector.empty,
     private val decorateValue: Option[String] = None,
@@ -18,7 +19,7 @@ final class ProxyResponseBuilder private[dsl] (
     with BehaviorChain[ProxyResponseBuilder]:
   private def withState(
       modeValue: ProxyMode = this.modeValue,
-      generatorsValue: Vector[RequestField] = this.generatorsValue,
+      generatorsValue: Vector[Json] = this.generatorsValue,
       addWaitValue: Boolean = this.addWaitValue,
       injectHeadersValue: Vector[(String, String)] = this.injectHeadersValue,
       decorateValue: Option[String] = this.decorateValue,
@@ -43,8 +44,27 @@ final class ProxyResponseBuilder private[dsl] (
   def proxyAlways: ProxyResponseBuilder = withState(modeValue = ProxyMode.ProxyAlways)
   def proxyTransparent: ProxyResponseBuilder = withState(modeValue = ProxyMode.ProxyTransparent)
 
+  /** One `{"matches":{field:true}}` generator per field. Like every `generateBy` and
+    * [[predicateGenerator]] call, it appends to the generators already set.
+    */
   def generateBy(fields: RequestField*): ProxyResponseBuilder =
-    withState(generatorsValue = fields.toVector)
+    withState(generatorsValue = generatorsValue ++ fields.map(_.toGeneratorJson))
+
+  /** Structured generators — selectors, `ignore`, `predicateOperator`, `except` — appended in
+    * order. See [[PredicateGenerator]] for which keys the engine reads.
+    */
+  def generateBy(generator: PredicateGenerator, more: PredicateGenerator*): ProxyResponseBuilder =
+    withState(generatorsValue = generatorsValue ++ (generator +: more).map(_.toJson))
+
+  /** Appends a generator written as raw JSON, for a shape the typed builders do not author, such as
+    * an `inject` generator the engine runs as a script (needs its injection support).
+    */
+  def predicateGenerator(raw: Json): ProxyResponseBuilder =
+    require(
+      raw.isInstanceOf[Json.Obj],
+      s"a predicate generator is a JSON object, got ${raw.render}"
+    )
+    withState(generatorsValue = generatorsValue :+ raw)
 
   /** Records the observed upstream latency as a `wait` behavior on each *recorded* stub. Distinct
     * from [[after]], which delays this proxy response itself.
@@ -69,7 +89,7 @@ final class ProxyResponseBuilder private[dsl] (
       ProxyResponse(
         to,
         modeValue,
-        generatorsValue.map(_.toGeneratorJson),
+        generatorsValue,
         addWaitValue,
         injectHeadersValue,
         decorateValue,

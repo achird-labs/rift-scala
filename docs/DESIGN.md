@@ -492,9 +492,16 @@ ok.conditional(Instant.parse("2026-01-05T08:09:10Z")).conditionalWithoutEtag  //
 // behaviors (Mountebank _behaviors)
 ok.after(150.millis)                            // wait, fixed
 ok.afterBetween(100.millis, 500.millis)         // wait, range
+ok.afterScript("function () { return 400; }")   // wait, Mountebank bare-string JS (needs injection)
 ok.decorate(js)                                 // JS decorate
-ok.copy(from = path, into = "${id}", using = regex("""\d+"""))
+ok.copy(from = path, into = "${id}", extractWith = regex("""\d+"""))
+// extraction: regex(p, ignoreCase, multiline) writes `options` only when a flag is set;
+// xpathUsing(p, Map("a" -> "urn:a")) writes Mountebank's `ns` (engine >= 0.22.0); jsonPathUsing(p)
 ok.lookup(key = copyFrom(query("user")), csv = "users.csv", keyColumn = "id", into = "${row}")
+// lookup: extractWith (key.using, default regex(".+")), index (key.index, which match keys the
+// row), delimiter (csv.delimiter, default ","); index and delimiter are written only when set
+ok.lookup(copyFrom(path), "products.csv", "id", "${row}",
+  extractWith = regex("""/catalog/(\d+)"""), index = Some(1), delimiter = Some(";"))
 ok.repeat(2)                                    // return this response twice before cycling
 
 // _rift probabilistic faults (composable with any is-response)
@@ -507,7 +514,17 @@ ok.withTcpFault(probability = 0.1, TcpFaultKind.ConnectionResetByPeer)
 
 // other response kinds
 proxyTo("https://real-api.example.com").proxyOnce
-  .generateBy(RequestField.Method, RequestField.Path)
+  .generateBy(RequestField.Method, RequestField.Path)   // one {"matches":{f:true}} per field
+// structured generators (engine >= 0.22.0 for all but matches/caseSensitive); every generateBy
+// and predicateGenerator call appends. The engine reads only matches, caseSensitive,
+// predicateOperator, except, jsonpath|xpath, ignore and inject; the builder writes the first six
+// (a selector needs Body matched, ignore a matched field), and predicateGenerator(raw)
+// takes an inject generator (or any other shape) as JSON.
+proxyTo(url).generateBy(
+  PredicateGenerator(RequestField.Path, RequestField.Body).jsonPath("$.id").caseSensitive(true),
+  PredicateGenerator(RequestField.Headers).ignore(RequestField.Headers, "x-request-id")
+    .predicateOperator(GeneratorOperator.Equals)
+)
 fault(TcpFaultKind.ConnectionResetByPeer)       // Mountebank transport fault
 inject("function (request) { return { statusCode: 200 }; }")
 // behaviors on every kind (engine >= 0.18.0): the is-response chainers on proxy and inject, and

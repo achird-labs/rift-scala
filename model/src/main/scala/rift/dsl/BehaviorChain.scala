@@ -55,6 +55,13 @@ trait BehaviorChain[Self]:
   def afterInject(script: String): Self =
     withBehavior("wait")(_ => Behavior.Wait(WaitBehavior.Inject(script)))
 
+  /** Mountebank's bare-string wait: a JS function returning the delay in milliseconds, written as
+    * `"wait": "<source>"`. Needs the engine's injection support, like [[afterInject]], which writes
+    * the `{inject}` object form instead.
+    */
+  def afterScript(source: String): Self =
+    withBehavior("wait")(_ => Behavior.Wait(WaitBehavior.Script(source)))
+
   def decorate(js: String): Self =
     withBehavior("decorate")(_ => Behavior.Decorate(js))
 
@@ -77,12 +84,42 @@ trait BehaviorChain[Self]:
       case Some(Behavior.Copy(existing, _)) => Behavior.Copy(existing :+ entry, bare = false)
       case _ => Behavior.Copy(Vector(entry), bare = false)
 
-  def lookup(key: LookupKey, csv: String, keyColumn: String, into: String): Self =
+  /** `_behaviors.lookup`: key a row of the `csv` file by a value pulled out of the request, and
+    * expose the row as `into` (`${row}[column]`).
+    *
+    * @param extractWith
+    *   how the key is pulled out of the request field (`key.using`). The default, `regex(".+")`,
+    *   keys on the whole value.
+    * @param index
+    *   which match of `extractWith` keys the row (`key.index`), counted from 0 over the engine's
+    *   match list: for a regex, 0 is the whole match and n the n-th capture group. Unset, the
+    *   engine uses its default extraction. Written only when set.
+    * @param delimiter
+    *   the csv field separator (`csv.delimiter`), possibly several characters. Unset, the engine
+    *   uses `,`. Written only when set.
+    */
+  def lookup(
+      key: LookupKey,
+      csv: String,
+      keyColumn: String,
+      into: String,
+      extractWith: CopyUsing = CopyUsing.Regex(".+"),
+      index: Option[Int] = None,
+      delimiter: Option[String] = None
+  ): Self =
+    index.foreach(i => require(i >= 0, s"lookup: index must not be negative, was $i"))
+    delimiter.foreach(d => require(d.nonEmpty, "lookup: delimiter must not be empty"))
+    val keyJson = Json.Obj(
+      Vector("from" -> key.fieldJson, "using" -> extractWith.toJson) ++
+        index.map(i => "index" -> Json.Num(BigDecimal(i)))
+    )
+    val csvJson = Json.Obj(
+      Vector("path" -> Json.Str(csv), "keyColumn" -> Json.Str(keyColumn)) ++
+        delimiter.map(d => "delimiter" -> Json.Str(d))
+    )
     val entry = Json.obj(
-      "key" -> Json.obj("from" -> key.fieldJson, "using" -> CopyUsing.Regex(".+").toJson),
-      "fromDataSource" -> Json.obj(
-        "csv" -> Json.obj("path" -> Json.Str(csv), "keyColumn" -> Json.Str(keyColumn))
-      ),
+      "key" -> keyJson,
+      "fromDataSource" -> Json.obj("csv" -> csvJson),
       "into" -> Json.Str(into)
     )
     withBehavior("lookup"):
