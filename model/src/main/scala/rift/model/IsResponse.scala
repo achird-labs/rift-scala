@@ -4,6 +4,11 @@ import rift.json.{Json, JsonError}
 import rift.json.JsonError.under
 import JsonSupport.*
 
+/** A Mountebank `is` response. Every field is optional on the wire, and from engine 0.22.0
+  * (rift#1369) the imposter's `defaultResponse` fills in the `statusCode`, `headers` and `_mode`
+  * this leaves unwritten — where unwritten means absent from the JSON. So `None` / no headers are
+  * written as absent, and a decoded response writes back exactly what it was given (#218).
+  */
 final case class IsResponse(
     statusCode: Option[Int] = None,
     headers: Headers = Headers.empty,
@@ -13,13 +18,19 @@ final case class IsResponse(
       * mock's string `"200"`). Mutually exclusive with `statusCode` — `semanticEquals` is strict,
       * so a string can't be coerced to a number and re-emitted faithfully any other way.
       */
-    rawStatusCode: Option[Json] = None
+    rawStatusCode: Option[Json] = None,
+    /** The wire carried `"headers": {}`. A written `{}` is a value to the engine — "no headers" —
+      * and keeps the `defaultResponse`'s headers out, unlike an absent `headers`; this keeps it
+      * written on a read → write. Moot when `headers` has entries, which are written regardless.
+      */
+    emptyHeadersWritten: Boolean = false
 ):
   def toJson: Json =
     val known = Vector(
       statusCode.map(s => "statusCode" -> Json.Num(BigDecimal(s))),
       rawStatusCode.map(r => "statusCode" -> r),
-      if headers.entries.nonEmpty then Some("headers" -> headers.toJson) else None,
+      if headers.entries.nonEmpty || emptyHeadersWritten then Some("headers" -> headers.toJson)
+      else None,
       body.map(b => "body" -> b)
     ).flatten
     buildObj(IsResponse.modeledKeys, known, extra)
@@ -58,5 +69,6 @@ object IsResponse:
       headers,
       fields.field("body"),
       fields.remainder(modeledKeys),
-      rawStatusCode
+      rawStatusCode,
+      emptyHeadersWritten = fields.field("headers").isDefined && headers.entries.isEmpty
     )

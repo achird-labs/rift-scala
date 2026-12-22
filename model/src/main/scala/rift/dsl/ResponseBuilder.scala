@@ -51,7 +51,7 @@ private[dsl] def parseJsonOrThrow(raw: String): Json =
   * `_rift` extensions (faults, templating, embedded script).
   */
 final class IsResponseBuilder private[dsl] (
-    private val statusCodeValue: Int,
+    private val statusCodeValue: Option[Int],
     private val headersValue: Vector[(String, String)] = Vector.empty,
     private val bodyValue: Option[Json] = None,
     private val binaryModeValue: Boolean = false,
@@ -65,7 +65,7 @@ final class IsResponseBuilder private[dsl] (
     with BehaviorChain[IsResponseBuilder]:
 
   private def withState(
-      statusCodeValue: Int = this.statusCodeValue,
+      statusCodeValue: Option[Int] = this.statusCodeValue,
       headersValue: Vector[(String, String)] = this.headersValue,
       bodyValue: Option[Json] = this.bodyValue,
       binaryModeValue: Boolean = this.binaryModeValue,
@@ -207,7 +207,7 @@ final class IsResponseBuilder private[dsl] (
     if binaryModeValue then Vector("_mode" -> Json.Str("binary")) else Vector.empty
 
   def buildIs: IsResponse =
-    IsResponse(Some(statusCodeValue), Headers(headersValue), bodyValue, extra)
+    IsResponse(statusCodeValue, Headers(headersValue), bodyValue, extra)
 
   def build: Response =
     val rift =
@@ -220,10 +220,17 @@ final class IsResponseBuilder private[dsl] (
       else None
     Response.Is(buildIs, behaviorsValue, rift)
 
-def ok: IsResponseBuilder = new IsResponseBuilder(200)
-def created: IsResponseBuilder = new IsResponseBuilder(201)
-def accepted: IsResponseBuilder = new IsResponseBuilder(202)
-def noContent: IsResponseBuilder = new IsResponseBuilder(204)
-def badRequest: IsResponseBuilder = new IsResponseBuilder(400)
-def notFound: IsResponseBuilder = new IsResponseBuilder(404)
-def status(code: Int): IsResponseBuilder = new IsResponseBuilder(code)
+def ok: IsResponseBuilder = new IsResponseBuilder(Some(200))
+def created: IsResponseBuilder = new IsResponseBuilder(Some(201))
+def accepted: IsResponseBuilder = new IsResponseBuilder(Some(202))
+def noContent: IsResponseBuilder = new IsResponseBuilder(Some(204))
+def badRequest: IsResponseBuilder = new IsResponseBuilder(Some(400))
+def notFound: IsResponseBuilder = new IsResponseBuilder(Some(404))
+def status(code: Int): IsResponseBuilder = new IsResponseBuilder(Some(code))
+
+/** An `is` response that names no status (#218). From engine 0.22.0 (rift#1369) the imposter's
+  * `defaultResponse` supplies the status — and the headers, while none are set here — and without a
+  * default the engine answers 200. An older engine answers 200 either way. Use [[ok]] or [[status]]
+  * to pin the status regardless of the default.
+  */
+def response: IsResponseBuilder = new IsResponseBuilder(None)

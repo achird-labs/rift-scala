@@ -475,6 +475,9 @@ ok.json("""{"id":1}""")                        // raw JSON string (validated at 
 ok.json(user)                                   // any A with a JsonBody[A] instance
 ok.text("pong")
 created; accepted; noContent; notFound; badRequest
+response.text("hi")                             // no statusCode, no headers (#218): from engine
+                                                // 0.22.0 the imposter's defaultResponse fills both
+                                                // in (rift#1369); with no default the engine sends 200
 status(503).header("Retry-After", "30").json("""{"error":"unavailable"}""")
 // header names must be RFC 9110 tokens (ASCII letters, digits, !#$%&'*+-.^_`|~) and are rejected
 // at construction — a name outside that grammar defeats the case-insensitive comparisons the
